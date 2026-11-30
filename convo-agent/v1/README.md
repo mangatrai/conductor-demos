@@ -1,42 +1,123 @@
-# v1: chat with memory across executions
+# v1: chat with memory
 
-Each chat message is one short run of the workflow `convo_v1_chat_turn`. A turn reads the previous turn's
-execution by id, so the conversation lives in Orkes, not in the client and not at the LLM vendor.
+A terminal chat with a wealth-advisor assistant. Each message is one short run of the Orkes workflow
+`convo_v1_chat_turn`. The conversation is stored in Orkes: each turn reads the previous turn's execution
+by id and carries its history forward.
 
 ```
-turn 1: chat_turn(sessionId=S, prevExecutionId="",  message) -> execution E1 (output: reply, history)
-turn 2: chat_turn(sessionId=S, prevExecutionId=E1, message) -> E2 reads E1's history with GET_WORKFLOW
+turn 1: convo_v1_chat_turn(sessionId=S, prevExecutionId="",  message) -> execution E1 (reply, history)
+turn 2: convo_v1_chat_turn(sessionId=S, prevExecutionId=E1, message) -> E2 reads E1's history
 ```
 
-## The workflow (`convo_v1_chat_turn.json`)
+## Prerequisites
+
+- Python 3.10 or later.
+- An Orkes Conductor cluster and an application key whose role can register and run workflows.
+- An LLM integration with at least one model, and Execute permission on it for your application key
+  (Access Control → Applications → your app → Permissions → Integration). The defaults are
+  `Orkes-OpenAI` / `gpt-6-luna`. Any other integration works, for example `Orkes-Anthropic` / `claude-haiku-5-5`.
+- The AI prompt `convo_wealth_advisor` (Definitions → AI Prompts). Select every model you will run it with,
+  and use this template:
+
+  ```
+  You are a wealth advisor assistant helping a financial advisor with questions about their clients.
+
+  - Be concise: a few sentences unless the advisor asks for detail.
+  - Use what the advisor has already told you in this conversation, such as client ages, goals and numbers, instead of asking again.
+  - When you calculate something, show the short arithmetic.
+  - If you need information you don't have, say what is missing.
+  - Never make up account balances, holdings or market data.
+  ```
+
+## Install
+
+1. Install the Conductor Python SDK (v1 needs nothing else):
+
+   ```bash
+   pip install "conductor-python>=2,<3"
+   ```
+
+2. Create `.env` at the repository root (it is git-ignored):
+
+   ```
+   CONDUCTOR_SERVER_URL=https://<your-cluster>/api
+   CONDUCTOR_AUTH_KEY=<key id>
+   CONDUCTOR_AUTH_SECRET=<key secret>
+   ```
+
+3. Register the workflow (or paste `convo_v1_chat_turn.json` into Definitions → Workflow in the UI):
+
+   ```bash
+   cd convo-agent
+   python -m v1.register
+   ```
+
+## Run
+
+From `convo-agent/`:
+
+| Command | What it does |
+| --- | --- |
+| `python -m v1.chat` | Chat in the terminal. Each reply prints a link to its execution. `/quit` leaves and prints a resume command. |
+| `python -m v1.chat --session S --prev E` | Continue session `S` from its last completed execution `E`. |
+| `python -m v1.chat --provider Orkes-Anthropic --model claude-haiku-5-5` | Use another LLM. Only the inputs change, not the workflow. |
+| `python -m v1.smoke` | Automated check: turn 2 remembers turn 1, and an execution id from another session starts fresh. Exit code 0 means pass. |
+
+Without Python: in the UI, run the workflow with `sessionId` and `message`, then put the execution id in the
+next run's `prevExecutionId`.
+
+To see a whole conversation in the UI, search executions by correlation id. The chat sets the correlation id
+to the session id.
+
+## How it works
 
 | Task | Type | What it does |
 | --- | --- | --- |
-| `has_prev_ref` | Switch | Is there a previous execution id? Turn 1 skips the load. |
-| `load_prev_ref` | Get Workflow | Reads the previous execution by id. Optional, so a bad id just starts fresh. |
-| `build_ref` | JSON JQ Transform | Keeps the old history only if that turn COMPLETED and belongs to this session; builds the LLM messages (system prompt + history + new message). |
-| `chat_ref` | LLM Chat Complete | Calls the LLM integration named in `llmProvider`, with `model`. |
-| `save_ref` | JSON JQ Transform | Appends the user message and the reply; keeps the last 20. |
+| `has_prev_ref` | Switch | Turn 1 has no previous execution id, so it skips the load. |
+| `load_prev_ref` | Get Workflow | Reads the previous execution by id. Optional: a bad id starts fresh instead of failing the turn. |
+| `build_ref` | JSON JQ Transform | Keeps the old history only if that execution COMPLETED and has the same `sessionId`. Builds the messages: history + new message. |
+| `chat_ref` | LLM Chat Complete | Calls `llmProvider` / `model`, with the AI prompt `convo_wealth_advisor` as `instructions`. |
+| `save_ref` | JSON JQ Transform | Appends the user message and the reply, and keeps the last 20 messages. |
 
-Output: `reply`, `history`, `executionId`, `sessionId`, `restored`.
+Workflow output: `reply`, `history`, `executionId`, `sessionId`, `restored` (true if the history was carried over).
 
-The system prompt is not stored in the history: it comes from the input every turn.
+The client holds only two values: the session id and the last completed execution id. A failed turn does not
+move the pointer, so the next message continues from the last good turn.
 
-## Run it
+## Known issues
 
-From `convo-agent/`, with the repo `.env` pointing at your Orkes cluster:
+- **History is capped at 20 messages** (10 exchanges). Older messages are dropped, not summarized.
+- **Losing the execution id starts a new conversation.** To recover it, search by correlation id
+  (the session id) and pass the newest completed execution as `--prev`.
+- **The chat waits 30 seconds for a reply.** A slower turn prints `turn ended RUNNING`. The turn still
+  finishes in Orkes, but the chat does not pick it up.
+- **Memory lasts only as long as the cluster keeps executions.** If the previous execution is gone, the
+  turn starts fresh (`restored: false`).
+- **Two messages sent in parallel from the same turn fork the conversation.** Each one sees only the old
+  history.
+- **The AI prompt must list every model you use.** Add a model to the prompt before you pass it as `--model`.
+- **Replies vary in length by model.** Haiku answers at more length than Luna with the same prompt.
+- **No `temperature`.** Current Claude models reject it, so the workflow does not send it.
+- **`maxTokens` is 500.** Reasoning models spend some of it on thinking, so a long answer could be cut off.
+  This has not happened in tests.
 
-```bash
-python -m v1.register   # or import convo_v1_chat_turn.json in the Orkes UI
-python -m v1.chat       # chat in the terminal; each reply prints its execution link
-python -m v1.smoke      # automated check: memory across turns, other sessions start fresh
-```
+## Why this design
 
-Without the script: in the Orkes UI, Run Workflow with `sessionId` and `message`, then copy the execution id
-into the next run's `prevExecutionId`.
+**Why not let the client keep the history?** This is the multi-turn example in the Orkes LLM Chat Complete docs:
+one task, and the client sends the whole history every time. It is simpler, but then Orkes is only an LLM
+proxy. Every client (terminal, web page, API) has to store and trim the conversation itself. In v1, any client
+can continue a conversation with one id.
 
-## In Orkes
+**Why not OpenAI's `previousResponseId`?** OpenAI then keeps the conversation, and the workflow is one task. But
+it only works with OpenAI, so switching to Anthropic breaks the conversation. The history also leaves Orkes:
+an execution shows only the newest message, and you cannot trim it or check which session it belongs to.
 
-- Open any execution: the input has the user message, the output has the reply and the history.
-- Search executions by correlation id = the session id: every turn of the session is listed.
-- Swap the LLM by changing only the `llmProvider` and `model` inputs (`--provider` / `--model` in the chat).
+**Why not one long-running workflow per chat?** Each message would need a Wait or Human task, plus an idle
+timeout, a session length limit and a client that polls for the reply. The execution would sit idle while the
+user thinks. With one short run per message, the reply comes straight back.
+
+**Why pass the previous execution id instead of searching for it?** Reading an execution by id always returns
+the turn that just finished. Search results can lag a few seconds behind.
+
+**Why a saved AI prompt instead of a system message?** You can change the instructions in the Orkes UI without
+touching the workflow, and the next turn uses them. The prompt is managed in one place, so later versions can reuse it.

@@ -6,12 +6,11 @@
   "ownerEmail": "convo-agent@example.com",
   "timeoutPolicy": "TIME_OUT_WF",
   "timeoutSeconds": 300,
-  "inputParameters": ["sessionId", "prevExecutionId", "message", "llmProvider", "model", "systemPrompt"],
+  "inputParameters": ["sessionId", "prevExecutionId", "message", "llmProvider", "model"],
   "inputTemplate": {
     "prevExecutionId": "",
     "llmProvider": "Orkes-OpenAI",
-    "model": "gpt-6-luna",
-    "systemPrompt": "You are a wealth advisor assistant. Be concise."
+    "model": "gpt-6-luna"
   },
   "tasks": [
     {
@@ -45,18 +44,18 @@
         "prev": "${load_prev_ref.output.workflow}",
         "sessionId": "${workflow.input.sessionId}",
         "msg": "${workflow.input.message}",
-        "sys": "${workflow.input.systemPrompt}",
-        "queryExpression": "(if .prev != null and .prev.status == \"COMPLETED\" and .prev.input.sessionId == .sessionId then (.prev.output.history // []) else [] end) as $h | {history: $h, restored: ($h | length > 0), messages: ([{\"role\":\"system\",\"message\":.sys}] + $h + [{\"role\":\"user\",\"message\":.msg}])}"
+        "queryExpression": "(if .prev != null and .prev.status == \"COMPLETED\" and .prev.input.sessionId == .sessionId then (.prev.output.history // []) else [] end) as $h | {history: $h, restored: ($h | length > 0), messages: ($h + [{\"role\":\"user\",\"message\":.msg}])}"
       }
     },
     {
       "name": "chat",
       "taskReferenceName": "chat_ref",
-      "description": "Ask the LLM, with the system prompt, the history and the new message.",
+      "description": "Ask the LLM: the saved AI prompt as instructions, then the history and the new message.",
       "type": "LLM_CHAT_COMPLETE",
       "inputParameters": {
         "llmProvider": "${workflow.input.llmProvider}",
         "model": "${workflow.input.model}",
+        "instructions": "convo_wealth_advisor",
         "messages": "${build_ref.output.result.messages}",
         "maxTokens": 500
       }

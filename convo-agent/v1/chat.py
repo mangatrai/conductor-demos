@@ -2,7 +2,7 @@
 
     python -m v1.chat                                   # new session
     python -m v1.chat --session S --prev EXECUTION_ID   # continue an earlier session
-    python -m v1.chat --provider anthropic --model M    # swap the LLM: inputs only, no workflow edit
+    python -m v1.chat --provider Orkes-Anthropic --model claude-haiku-5-5  # swap the LLM: inputs only, no workflow edit
 
 The script holds only two pointers: the session id and the last completed execution id.
 The conversation itself lives in Orkes, in each execution's output.
