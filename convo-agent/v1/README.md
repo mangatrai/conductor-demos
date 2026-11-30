@@ -61,7 +61,7 @@ From `convo-agent/`:
 | `python -m v1.chat` | Chat in the terminal. Each reply prints a link to its execution. `/quit` leaves and prints a resume command. |
 | `python -m v1.chat --session S --prev E` | Continue session `S` from its last completed execution `E`. |
 | `python -m v1.chat --provider Orkes-Anthropic --model claude-haiku-5-5` | Use another LLM. Only the inputs change, not the workflow. |
-| `python -m v1.smoke` | Automated check: turn 2 remembers turn 1, and an execution id from another session starts fresh. Exit code 0 means pass. |
+| `python -m v1.smoke` | Automated test, about 20 seconds. Exit code 0 means pass. See [Smoke test](#smoke-test). |
 
 Without Python: in the UI, run the workflow with `sessionId` and `message`, then put the execution id in the
 next run's `prevExecutionId`.
@@ -75,14 +75,27 @@ to the session id.
 | --- | --- | --- |
 | `has_prev_ref` | Switch | Turn 1 has no previous execution id, so it skips the load. |
 | `load_prev_ref` | Get Workflow | Reads the previous execution by id. Optional: a bad id starts fresh instead of failing the turn. |
-| `build_ref` | JSON JQ Transform | Keeps the old history only if that execution COMPLETED and has the same `sessionId`. Builds the messages: history + new message. |
+| `build_ref` | Inline (JavaScript) | Keeps the old history only if that execution COMPLETED and has the same `sessionId`. Builds the messages: history + new message. |
 | `chat_ref` | LLM Chat Complete | Calls `llmProvider` / `model`, with the AI prompt `convo_wealth_advisor` as `instructions`. |
-| `save_ref` | JSON JQ Transform | Appends the user message and the reply, and keeps the last 20 messages. |
+| `save_ref` | Inline (JavaScript) | Appends the user message and the reply, and keeps the last 20 messages. |
 
 Workflow output: `reply`, `history`, `executionId`, `sessionId`, `restored` (true if the history was carried over).
 
 The client holds only two values: the session id and the last completed execution id. A failed turn does not
 move the pointer, so the next message continues from the last good turn.
+
+## Smoke test
+
+`python -m v1.smoke` runs 17 short turns and prints one line per check, with a link to the execution:
+
+| Check | What it proves |
+| --- | --- |
+| Memory (default LLM) | Turn 2 remembers turn 1: "55, retire at 62" → "7 years". |
+| Memory (second LLM) | The same on `Orkes-Anthropic` / `claude-haiku-5-5`, with only the inputs changed. `--swap PROVIDER/MODEL` picks another LLM, `--swap ""` skips this check. |
+| Trim | After 11 turns, the history holds the last 20 messages and starts with a user message. |
+| Other session's id | An execution id from another session starts fresh. |
+| Unknown id | An id that does not exist starts fresh. Get Workflow fails, but it is optional, so the turn completes. |
+| Failed previous turn | A turn whose LLM call failed is not used as memory. |
 
 ## Known issues
 
@@ -118,6 +131,11 @@ user thinks. With one short run per message, the reply comes straight back.
 
 **Why pass the previous execution id instead of searching for it?** Reading an execution by id always returns
 the turn that just finished. Search results can lag a few seconds behind.
+
+**Why Inline tasks instead of JSON JQ Transform or Set Variable?** The two history steps have to decide (use
+the old history or not), join lists and cut a list to 20. A `${...}` reference cannot do any of that, and
+Set Variable only stores values that `${...}` gives it. JQ and Inline can both compute; Inline is plain
+JavaScript, which is easier to read and explain.
 
 **Why a saved AI prompt instead of a system message?** You can change the instructions in the Orkes UI without
 touching the workflow, and the next turn uses them. The prompt is managed in one place, so later versions can reuse it.
