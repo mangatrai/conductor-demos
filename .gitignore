@@ -16,3 +16,6 @@ __pycache__/
 # Local agent instructions (machine-specific paths); not part of the public repo
 AGENTS.md
 CLAUDE.md
+
+# Local tool caches
+.cc-cache/
