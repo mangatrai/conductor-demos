@@ -1,36 +1,36 @@
-"""v1 smoke: two real turns chained by executionId; turn 2 must remember turn 1. Exit 0/1."""
+"""v1 smoke test on Orkes:  python -m v1.smoke   (exit code 0 = pass)
+
+1. Two turns chained by execution id: turn 2 must remember turn 1 (55 -> 62 is 7 years).
+2. A previous execution id from another session must start fresh (restored = false).
+"""
 import sys
 import uuid
 
-from common.conductor import Conductor, ConductorError
-
-WORKFLOW = "convo_v1_chat_turn"
+from common.orkes import clients, ui_url
+from v1.chat import turn
 
 
 def main():
-    c = Conductor()
-    session = "v1-smoke-" + uuid.uuid4().hex[:8]
-    print("session: %s" % c.ui_url(correlation_id=session))
-    prev, run = "", None
-    try:
-        for msg in ("I am 55 and plan to retire at 62.", "How many years until I retire?"):
-            run = c.run_sync(WORKFLOW, {"sessionId": session, "prevExecutionId": prev, "message": msg},
-                             correlation_id=session, wait_seconds=150)
-            print("execution: %s  (%s)" % (c.ui_url(workflow_id=run.get("workflowId")), run.get("status")))
-            if run.get("status") != "COMPLETED":
-                print("FAIL: turn %r ended %s: %s" % (msg, run.get("status"), run.get("reasonForIncompletion")))
-                return 1
-            prev = run["output"]["executionId"]
-    except ConductorError as e:
-        print("FAIL: %s" % e)
-        return 1
-    out = run["output"]
-    reply = str(out.get("reply", ""))
-    print("reply: %s" % reply)
-    ok = out.get("restored") is True and len(out.get("history") or []) == 4 \
-        and ("7" in reply or "seven" in reply.lower())
-    print("PASS" if ok else "FAIL: restored=%r history=%d" % (out.get("restored"), len(out.get("history") or [])))
-    return 0 if ok else 1
+    wf = clients().get_workflow_client()
+    session, prev, run = "v1-smoke-" + uuid.uuid4().hex[:8], "", None
+    for message in ("My client is 55 and wants to retire at 62.", "How many years does he have?"):
+        run = turn(wf, session, prev, message)
+        print("%-9s %s" % (run.status, ui_url("/execution/" + run.workflow_id)))
+        if run.status != "COMPLETED":
+            print("FAIL: turn did not complete")
+            return 1
+        prev = run.workflow_id
+
+    out = run.output
+    print("reply: %s" % out["reply"])
+    remembered = out["restored"] and len(out["history"]) == 4 and ("7" in out["reply"] or "seven" in out["reply"].lower())
+
+    other = turn(wf, "v1-smoke-other", prev, "Hello")
+    isolated = other.status == "COMPLETED" and other.output["restored"] is False
+
+    print("memory across turns: %s" % ("ok" if remembered else "FAIL"))
+    print("other session starts fresh: %s" % ("ok" if isolated else "FAIL"))
+    return 0 if remembered and isolated else 1
 
 
 if __name__ == "__main__":
