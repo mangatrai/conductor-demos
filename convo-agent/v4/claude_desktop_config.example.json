@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "wealth-advisor-v2": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://<gateway-host>/wealth-advisor-v2/mcp",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer <CONVO_GATEWAY_KEY from .env>"
+      }
+    }
+  }
+}

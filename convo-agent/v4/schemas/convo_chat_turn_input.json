@@ -1,0 +1,25 @@
+{
+  "name": "convo_chat_turn_input",
+  "type": "JSON",
+  "data": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string",
+        "description": "The question or message for the wealth advisor assistant, in plain language."
+      },
+      "sessionId": {
+        "type": "string",
+        "description": "Any id you choose for this conversation, for example a UUID. Send the same value on every turn of the conversation."
+      },
+      "prevExecutionId": {
+        "type": "string",
+        "description": "The executionId returned by the previous call in this conversation. Leave it out on the first message."
+      }
+    },
+    "required": [
+      "message"
+    ]
+  }
+}
