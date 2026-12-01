@@ -129,7 +129,7 @@ Its own workflow (input `clientName`), so other callers can use it too; v4 offer
 | `holdings_ref` | HTTP, optional, 1 retry | Fetches the clients and their share counts. |
 | `pick_ref` | Inline | Finds the client (case-insensitive) and lists the symbols to price. |
 | `prices_ref` | HTTP, optional, 1 retry | One Yahoo Finance call for all symbols: last price, today's change and last year's close. |
-| `value_ref` | Inline | Shares × price per holding, totals, today's and year-to-date change. Without live prices it uses the stored `fallbackPrice` values and sets `live` to false. |
+| `value_ref` | Inline | Shares × price per holding, totals, today's and year-to-date change. Prices are rounded to cents first, so shares × price always equals the value shown. Without live prices it uses the stored `fallbackPrice` values and sets `live` to false. |
 
 Output: `found`, `clientName`, `riskProfile`, `advisor`, `live`, `asOf`, `totalValue`, `dayChangePct`,
 `ytdReturnPct`, `cash`, `holdings`, `error`, `knownClients`.
