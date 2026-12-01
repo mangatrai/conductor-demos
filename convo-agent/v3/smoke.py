@@ -1,5 +1,6 @@
 """v3 smoke test on Orkes:  python -m v3.smoke   (exit code 0 = pass)
 
+0. Without overrides, the turn takes its URLs from the Orkes environment variables convo_*_url.
 1. Portfolio question: the classifier routes to the lookup, and the reply uses the live total.
 2. Follow-up with a pronoun ("she"): the classifier resolves it from the history.
 3. General question: no lookup runs.
@@ -69,6 +70,13 @@ def main():
           action(first) == "lookup" and lookup.get("found") and lookup.get("live") and int(total) > 0
           and total[:3] in digits,
           first, "(total %s)" % total)
+
+    # 0. URLs from the environment variables (no override was passed in turn 1)
+    config = [t for t in wf.get_workflow(first.workflow_id, include_tasks=True).tasks
+              if t.reference_task_name == "config_ref"]
+    urls = (config[0].output_data or {}).get("result") or {} if config else {}
+    check("URLs from environment variables",
+          all(str(urls.get(k, "")).startswith("https://") for k in ("dataUrl", "pricesUrl", "decisionsUrl")), first)
 
     # 2. Follow-up with a pronoun
     second = turn(wf, s, first.workflow_id, "And how did she do this year?")
