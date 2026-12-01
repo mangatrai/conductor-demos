@@ -23,6 +23,14 @@ model** writes the answer. Orkes runs both, plus the HTTP calls in between, and 
   key cannot be referenced from a workflow, so v3 needs its own copy as a secret.
 - An **Orkes secret** named `openai_api_key` holding that key (Orkes UI → Secrets → Add secret), with **Read**
   access for your application (Access Control → Applications → your app → Permissions → Secrets).
+- Three **Orkes environment variables** (Definitions → Environment Variables), type Plain Text:
+
+  | Name | Value |
+  | --- | --- |
+  | `convo_data_url` | `https://raw.githubusercontent.com/mangatrai/conductor-demos/main/convo-agent/v3/data/portfolios.json` |
+  | `convo_prices_url` | `https://query1.finance.yahoo.com/v8/finance/spark` |
+  | `convo_decisions_url` | `https://api.openai.com/v1/decisions` |
+
 - Internet access from your cluster to `raw.githubusercontent.com`, `api.openai.com` and
   `query1.finance.yahoo.com`.
 
@@ -65,6 +73,7 @@ prices are real.
 
 | Task | Type | What it does |
 | --- | --- | --- |
+| `config_ref` | Inline | Picks the three URLs: from the environment variables, or from the run's input when it passes its own. |
 | `has_prev_ref`, `load_prev_ref`, `build_ref` | Switch, Get Workflow, Inline | Memory, exactly as in v1. |
 | `roster_ref` | HTTP, optional | Fetches the client list from `data/portfolios.json`. |
 | `question_ref` | Inline | Builds the classifier request: the last 6 messages plus two questions (below). |
@@ -76,8 +85,8 @@ prices are real.
 | `chat_ref` | LLM Chat Complete | The answer, with the AI prompt, the history, the system message and the new message. |
 | `save_ref` | Inline | Saves the history as in v1. The system message is never saved. |
 
-Inputs: `sessionId`, `prevExecutionId`, `message`, `llmProvider`, `model`, and the three external URLs
-`dataUrl`, `pricesUrl`, `decisionsUrl` (with defaults). Output: v1's `reply`, `history`, `executionId`,
+Inputs: `sessionId`, `prevExecutionId`, `message`, `llmProvider`, `model`. Optional: `dataUrl`, `pricesUrl`,
+`decisionsUrl` replace the environment variables for one run. Output: v1's `reply`, `history`, `executionId`,
 `sessionId`, `restored`, plus `decision` (what `route_ref` decided and why) and `lookup` (`null`, or the client,
 total, YTD return, whether prices were live, and the child execution id).
 
@@ -116,6 +125,7 @@ Its own workflow (input `clientName`), so other callers can use it too; v4 offer
 
 | Task | Type | What it does |
 | --- | --- | --- |
+| `config_ref` | Inline | Picks `dataUrl` and `pricesUrl`, as in the chat turn. |
 | `holdings_ref` | HTTP, optional, 1 retry | Fetches the clients and their share counts. |
 | `pick_ref` | Inline | Finds the client (case-insensitive) and lists the symbols to price. |
 | `prices_ref` | HTTP, optional, 1 retry | One Yahoo Finance call for all symbols: last price, today's change and last year's close. |
@@ -170,8 +180,8 @@ general question, then counts the paths:
 
 ```
 6 executions, 2 distinct paths:
-  5 x has_prev > build > roster > question > decide > route > need_lookup > lookup > context > chat > save
-  1 x has_prev > build > roster > question > decide > route > need_lookup > context > chat > save
+  5 x config > has_prev > build > roster > question > decide > route > need_lookup > lookup > context > chat > save
+  1 x config > has_prev > build > roster > question > decide > route > need_lookup > context > chat > save
 ```
 
 ## Smoke test
@@ -180,6 +190,7 @@ general question, then counts the paths:
 
 | Check | What it proves |
 | --- | --- |
+| URLs from environment variables | A normal run takes all three URLs from the `convo_*_url` variables. |
 | Portfolio question uses the live total | The classifier routes to the lookup, prices are live, and the reply contains the computed total. |
 | Pronoun resolved from history | "And how did she do this year?" after a Jane Doe question looks up Jane Doe. |
 | General question: no lookup | A general question never runs `lookup_ref`. |
@@ -230,8 +241,11 @@ for any API, and the key stays out of the workflow definition.
 **Why fictional holdings and real prices?** No public API has client portfolios; that is private bank data. Real
 prices make the numbers change every day, which shows that the data comes from a live call.
 
-**Why are the URLs inputs?** Each one has a default, and the smoke test points them at broken addresses to
-check the failure paths.
+**Why environment variables for the URLs, and why `config_ref`?** The URLs are settings, not data: they belong
+to the cluster, and both workflows use them. In an environment variable, a URL changes in one place without
+editing a workflow. A workflow input's default cannot read an environment variable (it stays the literal
+text `${workflow.env...}`), so `config_ref` makes the choice instead: the run's input if it has one, otherwise the
+variable. The smoke test uses that to point one URL at a broken address and check the failure paths.
 
 **Why are so many tasks optional?** For a chat, a degraded answer is better than a failed turn. Each optional
 task's failure is still recorded on the execution.

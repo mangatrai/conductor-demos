@@ -11,11 +11,21 @@
     "dataUrl",
     "pricesUrl"
   ],
-  "inputTemplate": {
-    "dataUrl": "https://raw.githubusercontent.com/mangatrai/conductor-demos/main/convo-agent/v3/data/portfolios.json",
-    "pricesUrl": "https://query1.finance.yahoo.com/v8/finance/spark"
-  },
   "tasks": [
+    {
+      "name": "config",
+      "taskReferenceName": "config_ref",
+      "description": "Settings: URLs from Orkes environment variables (Definitions > Environment Variables), overridable per run through the workflow input.",
+      "type": "INLINE",
+      "inputParameters": {
+        "dataUrl": "${workflow.env.convo_data_url}",
+        "dataUrlOverride": "${workflow.input.dataUrl}",
+        "pricesUrl": "${workflow.env.convo_prices_url}",
+        "pricesUrlOverride": "${workflow.input.pricesUrl}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  // URLs come from Orkes environment variables (convo_*). A run can pass its own, which the smoke test uses.\n  return {\n    dataUrl: $.dataUrlOverride || $.dataUrl,\n    pricesUrl: $.pricesUrlOverride || $.pricesUrl\n  };\n})();"
+      }
+    },
     {
       "name": "get_holdings",
       "taskReferenceName": "holdings_ref",
@@ -24,7 +34,7 @@
       "optional": true,
       "inputParameters": {
         "http_request": {
-          "uri": "${workflow.input.dataUrl}",
+          "uri": "${config_ref.output.result.dataUrl}",
           "method": "GET",
           "accept": "application/json",
           "connectionTimeOut": 3000,
@@ -53,7 +63,7 @@
       "optional": true,
       "inputParameters": {
         "http_request": {
-          "uri": "${workflow.input.pricesUrl}?symbols=${pick_ref.output.result.symbols}&range=ytd&interval=1mo",
+          "uri": "${config_ref.output.result.pricesUrl}?symbols=${pick_ref.output.result.symbols}&range=ytd&interval=1mo",
           "method": "GET",
           "accept": "application/json",
           "headers": {

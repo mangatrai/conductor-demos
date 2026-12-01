@@ -19,12 +19,25 @@
   "inputTemplate": {
     "prevExecutionId": "",
     "llmProvider": "Orkes-OpenAI",
-    "model": "gpt-6-luna",
-    "dataUrl": "https://raw.githubusercontent.com/mangatrai/conductor-demos/main/convo-agent/v3/data/portfolios.json",
-    "pricesUrl": "https://query1.finance.yahoo.com/v8/finance/spark",
-    "decisionsUrl": "https://api.openai.com/v1/decisions"
+    "model": "gpt-6-luna"
   },
   "tasks": [
+    {
+      "name": "config",
+      "taskReferenceName": "config_ref",
+      "description": "Settings: URLs from Orkes environment variables (Definitions > Environment Variables), overridable per run through the workflow input.",
+      "type": "INLINE",
+      "inputParameters": {
+        "dataUrl": "${workflow.env.convo_data_url}",
+        "dataUrlOverride": "${workflow.input.dataUrl}",
+        "pricesUrl": "${workflow.env.convo_prices_url}",
+        "pricesUrlOverride": "${workflow.input.pricesUrl}",
+        "decisionsUrl": "${workflow.env.convo_decisions_url}",
+        "decisionsUrlOverride": "${workflow.input.decisionsUrl}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  // URLs come from Orkes environment variables (convo_*). A run can pass its own, which the smoke test uses.\n  return {\n    dataUrl: $.dataUrlOverride || $.dataUrl,\n    pricesUrl: $.pricesUrlOverride || $.pricesUrl,\n    decisionsUrl: $.decisionsUrlOverride || $.decisionsUrl\n  };\n})();"
+      }
+    },
     {
       "name": "has_prev",
       "taskReferenceName": "has_prev_ref",
@@ -73,7 +86,7 @@
       "optional": true,
       "inputParameters": {
         "http_request": {
-          "uri": "${workflow.input.dataUrl}",
+          "uri": "${config_ref.output.result.dataUrl}",
           "method": "GET",
           "accept": "application/json",
           "connectionTimeOut": 3000,
@@ -104,7 +117,7 @@
       "optional": true,
       "inputParameters": {
         "http_request": {
-          "uri": "${workflow.input.decisionsUrl}",
+          "uri": "${config_ref.output.result.decisionsUrl}",
           "method": "POST",
           "contentType": "application/json",
           "accept": "application/json",
@@ -153,8 +166,8 @@
             },
             "inputParameters": {
               "clientName": "${route_ref.output.result.clientName}",
-              "dataUrl": "${workflow.input.dataUrl}",
-              "pricesUrl": "${workflow.input.pricesUrl}"
+              "dataUrl": "${config_ref.output.result.dataUrl}",
+              "pricesUrl": "${config_ref.output.result.pricesUrl}"
             }
           }
         ]
