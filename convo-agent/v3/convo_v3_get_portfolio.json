@@ -1,0 +1,96 @@
+{
+  "name": "convo_v3_get_portfolio",
+  "description": "Look up one client's portfolio and price it with live market data. Its own workflow, so the chat (v3) and MCP clients (v4) can reuse it.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "convo-agent@example.com",
+  "timeoutPolicy": "TIME_OUT_WF",
+  "timeoutSeconds": 60,
+  "inputParameters": [
+    "clientName",
+    "dataUrl",
+    "pricesUrl"
+  ],
+  "inputTemplate": {
+    "dataUrl": "https://raw.githubusercontent.com/mangatrai/conductor-demos/main/convo-agent/v3/data/portfolios.json",
+    "pricesUrl": "https://query1.finance.yahoo.com/v8/finance/spark"
+  },
+  "tasks": [
+    {
+      "name": "get_holdings",
+      "taskReferenceName": "holdings_ref",
+      "description": "Fetch the (fictional) clients and their share counts. Optional: a failure means 'data unavailable', not a failed workflow.",
+      "type": "HTTP",
+      "optional": true,
+      "inputParameters": {
+        "http_request": {
+          "uri": "${workflow.input.dataUrl}",
+          "method": "GET",
+          "accept": "application/json",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 5000
+        }
+      },
+      "retryCount": 1
+    },
+    {
+      "name": "pick_client",
+      "taskReferenceName": "pick_ref",
+      "description": "Find the client by name (case-insensitive) and list the symbols to price.",
+      "type": "INLINE",
+      "inputParameters": {
+        "data": "${holdings_ref.output.response.body}",
+        "name": "${workflow.input.clientName}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  function list(x) { return x == null ? [] : Array.from(x); }\n  var data = $.data;  // raw.githubusercontent.com serves the file as text\n  if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { data = null; } }\n  if (!data || !data.clients) {\n    return {found: false, clientName: $.name, error: 'client data unavailable', symbols: '', knownClients: []};\n  }\n  var clients = list(data.clients);\n  var want = String($.name || '').trim().toLowerCase();\n  var c = clients.filter(function (x) { return x.name.toLowerCase() === want; })[0];\n  var known = clients.map(function (x) { return x.name; });\n  if (!c) return {found: false, clientName: $.name, error: 'no client named ' + $.name, symbols: '', knownClients: known};\n  var holdings = list(c.holdings).map(function (h) {\n    return {symbol: h.symbol, name: h.name, assetClass: h.assetClass, shares: h.shares, fallbackPrice: h.fallbackPrice};\n  });\n  return {found: true, clientName: c.name, riskProfile: c.riskProfile, advisor: c.advisor, cash: c.cash,\n          holdings: holdings, fallbackPricesAsOf: data.fallbackPricesAsOf, knownClients: known,\n          symbols: holdings.map(function (h) { return h.symbol; }).join(',')};\n})();"
+      }
+    },
+    {
+      "name": "get_prices",
+      "taskReferenceName": "prices_ref",
+      "description": "Live prices from Yahoo Finance in one call: last price, today's change, and last year's close (for YTD).",
+      "type": "HTTP",
+      "optional": true,
+      "inputParameters": {
+        "http_request": {
+          "uri": "${workflow.input.pricesUrl}?symbols=${pick_ref.output.result.symbols}&range=ytd&interval=1mo",
+          "method": "GET",
+          "accept": "application/json",
+          "headers": {
+            "User-Agent": "Mozilla/5.0"
+          },
+          "connectionTimeOut": 3000,
+          "readTimeOut": 5000
+        }
+      },
+      "retryCount": 1
+    },
+    {
+      "name": "value_portfolio",
+      "taskReferenceName": "value_ref",
+      "description": "Shares x price per holding, totals, today's and YTD change. Falls back to stored prices (live = false) if prices are unavailable.",
+      "type": "INLINE",
+      "inputParameters": {
+        "pick": "${pick_ref.output.result}",
+        "quotes": "${prices_ref.output.response.body}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  function list(x) { return x == null ? [] : Array.from(x); }\n  function round(x, n) { var f = Math.pow(10, n); return Math.round(x * f) / f; }\n  var pick = $.pick;\n  if (!pick.found) return {found: false, clientName: pick.clientName, error: pick.error, knownClients: list(pick.knownClients)};\n  var quotes = $.quotes;  // Yahoo: {\"VTI\": {\"close\": [...], \"chartPreviousClose\": ..., \"fulldayChangePercent\": ...}, ...}\n  if (typeof quotes === 'string') { try { quotes = JSON.parse(quotes); } catch (e) { quotes = null; } }\n  var holdings = list(pick.holdings);\n  // Live only if every symbol has a price; otherwise use the stored prices for all, so the numbers are one snapshot.\n  var live = !!quotes && holdings.every(function (h) { return quotes[h.symbol] && list(quotes[h.symbol].close).length > 0; });\n  var asOf = pick.fallbackPricesAsOf, total = pick.cash, yearStart = pick.cash, dayStart = pick.cash;\n  var rows = holdings.map(function (h) {\n    var q = live ? quotes[h.symbol] : null;\n    var closes = q ? list(q.close) : [];\n    var price = q ? closes[closes.length - 1] : h.fallbackPrice;\n    if (q) asOf = new Date(list(q.timestamp).slice(-1)[0] * 1000).toISOString().slice(0, 10);\n    var value = h.shares * price;\n    var dayPct = q ? q.fulldayChangePercent : null;\n    var ytdPct = q && q.chartPreviousClose ? (price / q.chartPreviousClose - 1) * 100 : null;\n    total += value;\n    yearStart += q && q.chartPreviousClose ? h.shares * q.chartPreviousClose : value;\n    dayStart += dayPct != null ? value / (1 + dayPct / 100) : value;\n    return {symbol: h.symbol, name: h.name, assetClass: h.assetClass, shares: h.shares, price: round(price, 2),\n            value: round(value, 2), dayChangePct: dayPct == null ? null : round(dayPct, 2),\n            ytdPct: ytdPct == null ? null : round(ytdPct, 2)};\n  });\n  rows.forEach(function (r) { r.weightPct = round(r.value / total * 100, 1); });\n  return {found: true, clientName: pick.clientName, riskProfile: pick.riskProfile, advisor: pick.advisor,\n          live: live, asOf: asOf, cash: pick.cash, holdings: rows, totalValue: round(total, 2),\n          dayChangePct: live ? round((total / dayStart - 1) * 100, 2) : null,\n          ytdReturnPct: live ? round((total / yearStart - 1) * 100, 2) : null, error: null};\n})();"
+      }
+    }
+  ],
+  "outputParameters": {
+    "found": "${value_ref.output.result.found}",
+    "clientName": "${value_ref.output.result.clientName}",
+    "riskProfile": "${value_ref.output.result.riskProfile}",
+    "advisor": "${value_ref.output.result.advisor}",
+    "live": "${value_ref.output.result.live}",
+    "asOf": "${value_ref.output.result.asOf}",
+    "totalValue": "${value_ref.output.result.totalValue}",
+    "dayChangePct": "${value_ref.output.result.dayChangePct}",
+    "ytdReturnPct": "${value_ref.output.result.ytdReturnPct}",
+    "cash": "${value_ref.output.result.cash}",
+    "holdings": "${value_ref.output.result.holdings}",
+    "error": "${value_ref.output.result.error}",
+    "knownClients": "${value_ref.output.result.knownClients}"
+  }
+}

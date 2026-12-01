@@ -6,12 +6,17 @@
   "ownerEmail": "convo-agent@example.com",
   "timeoutPolicy": "TIME_OUT_WF",
   "timeoutSeconds": 300,
-  "inputParameters": ["sessionId", "prevExecutionId", "message", "llmProvider", "model", "systemPrompt"],
+  "inputParameters": [
+    "sessionId",
+    "prevExecutionId",
+    "message",
+    "llmProvider",
+    "model"
+  ],
   "inputTemplate": {
     "prevExecutionId": "",
-    "llmProvider": "{{LLM_PROVIDER}}",
-    "model": "{{LLM_MODEL}}",
-    "systemPrompt": "You are a wealth advisor assistant. Be concise."
+    "llmProvider": "Orkes-OpenAI",
+    "model": "gpt-6-luna"
   },
   "tasks": [
     {
@@ -21,16 +26,21 @@
       "type": "SWITCH",
       "evaluatorType": "javascript",
       "expression": "$.prev ? 'load' : 'new'",
-      "inputParameters": {"prev": "${workflow.input.prevExecutionId}"},
+      "inputParameters": {
+        "prev": "${workflow.input.prevExecutionId}"
+      },
       "decisionCases": {
         "load": [
           {
             "name": "load_prev",
             "taskReferenceName": "load_prev_ref",
-            "description": "Fetch the previous turn's execution; optional, so a missing id just starts fresh.",
+            "description": "Read the previous turn's execution by id. Optional: a bad id just starts fresh.",
             "type": "GET_WORKFLOW",
             "optional": true,
-            "inputParameters": {"workflowId": "${workflow.input.prevExecutionId}", "includeTasks": false}
+            "inputParameters": {
+              "id": "${workflow.input.prevExecutionId}",
+              "includeTasks": false
+            }
           }
         ]
       },
@@ -40,25 +50,25 @@
       "name": "build_history",
       "taskReferenceName": "build_ref",
       "description": "Reuse the previous history only if it is a COMPLETED turn of this same session.",
-      "type": "JSON_JQ_TRANSFORM",
+      "type": "INLINE",
       "inputParameters": {
-        "prev": "${load_prev_ref.output}",
+        "prev": "${load_prev_ref.output.workflow}",
         "sessionId": "${workflow.input.sessionId}",
         "msg": "${workflow.input.message}",
-        "sys": "${workflow.input.systemPrompt}",
-        "queryExpression": "(.prev.response.body? // .prev.workflow? // .prev) as $p | (if ($p | type) == \"object\" and $p.status == \"COMPLETED\" and ($p.input.sessionId? // null) == .sessionId then ($p.output.history? // []) else [] end) as $h | {history: $h, restored: ($h | length > 0), messages: ([{\"role\":\"system\",\"message\":.sys}] + $h + [{\"role\":\"user\",\"message\":.msg}])}"
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var prev = $.prev;\n  // Reuse the old history only if that turn COMPLETED and belongs to this session.\n  var ok = prev != null && prev.status === 'COMPLETED' && prev.input.sessionId === $.sessionId;\n  var history = ok && prev.output.history ? Array.from(prev.output.history) : [];\n  return {\n    history: history,\n    restored: history.length > 0,\n    messages: history.concat([{role: 'user', message: $.msg}])\n  };\n})();"
       }
     },
     {
       "name": "chat",
       "taskReferenceName": "chat_ref",
-      "description": "Ask the LLM, with the system prompt, the history and the new message.",
+      "description": "Ask the LLM: the saved AI prompt as instructions, then the history and the new message.",
       "type": "LLM_CHAT_COMPLETE",
       "inputParameters": {
         "llmProvider": "${workflow.input.llmProvider}",
         "model": "${workflow.input.model}",
+        "instructions": "convo_wealth_advisor",
         "messages": "${build_ref.output.result.messages}",
-        "temperature": 0.3,
         "maxTokens": 500
       }
     },
@@ -66,12 +76,13 @@
       "name": "save_history",
       "taskReferenceName": "save_ref",
       "description": "Append the user message and the reply, keep the last 20 messages.",
-      "type": "JSON_JQ_TRANSFORM",
+      "type": "INLINE",
       "inputParameters": {
         "history": "${build_ref.output.result.history}",
         "msg": "${workflow.input.message}",
         "reply": "${chat_ref.output.result}",
-        "queryExpression": "((.history // []) + [{\"role\":\"user\",\"message\":.msg},{\"role\":\"assistant\",\"message\":.reply}]) | .[-20:]"
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var history = Array.from($.history || []);\n  history.push({role: 'user', message: $.msg}, {role: 'assistant', message: $.reply});\n  return history.slice(-20);  // keep the last 20 messages\n})();"
       }
     }
   ],

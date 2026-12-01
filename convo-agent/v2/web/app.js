@@ -1,159 +1,117 @@
-// v2 chat page: plain JS, no build. The page only keeps a pointer (sessionId + last good executionId);
-// the conversation itself lives in Conductor, in the output of the last completed workflow run.
-const $ = (id) => document.getElementById(id);
-let cfg = { version: 'v2' };
-let api = { base: 'api', headers: {} };   // same-origin front door, or the Orkes API Gateway (config.local.json)
-let state = { sessionId: '', executionId: '' };
-let modelChanged = false;
+// v2: the browser calls the Orkes API Gateway directly. One POST runs convo_v1_chat_turn once.
+//
+// The page keeps three things in localStorage: the session id, the last completed execution id and the
+// transcript it shows. The memory the LLM uses lives in Orkes (the workflow's history), exactly as in v1.
 
-const key = () => 'convo:' + cfg.version;   // keyed by version: two versions never share a session
-const save = () => localStorage.setItem(key(), JSON.stringify(state));
+const STORE = 'convo-v2';
+const cfg = window.CONVO || {};
+const log = document.getElementById('log');
+const form = document.getElementById('ask');
+const input = document.getElementById('message');
+const sendButton = document.getElementById('send');
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
+let state = load();
+
+function fresh() {
+  return {sessionId: 'v2-' + crypto.randomUUID().slice(0, 8), prev: '', transcript: []};
 }
 
-async function call(path, opts = {}) {
-  const r = await fetch(api.base + path, { ...opts, headers: { ...api.headers, ...(opts.headers || {}) } });
-  let body = {};
-  try { body = await r.json(); } catch (_) { body = { error: 'HTTP ' + r.status }; }
-  if (!r.ok) throw new Error(body.error || 'HTTP ' + r.status);
-  return body;
-}
-
-function scroll() { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }
-
-function addMsg(role, text, steps) {
-  const m = el('div', 'msg ' + role, text);
-  if (steps && steps.length) {
-    const d = el('details', 'steps');
-    d.appendChild(el('summary', null, 'what Conductor did (' + steps.length + ' steps)'));
-    const ul = el('ul');
-    steps.forEach((s) => ul.appendChild(el('li', null, `${s.ref} · ${s.type} · ${s.ms} ms`)));
-    d.appendChild(ul);
-    m.appendChild(d);
-  }
-  $('messages').appendChild(m);
-  scroll();
-  return m;
-}
-
-function addError(text, retry) {
-  const m = el('div', 'msg error', text);
-  const b = el('button', null, 'Retry');
-  b.type = 'button';
-  b.onclick = () => { m.remove(); retry(); };
-  m.appendChild(b);
-  $('messages').appendChild(m);
-  scroll();
-}
-
-function setLinks(execUrl, sessionUrl) {
-  for (const [id, url] of [['exec-link', execUrl], ['session-link', sessionUrl]]) {
-    if (url) { $(id).href = url; $(id).hidden = false; }
-  }
-}
-
-function toast(text) {
-  $('toast').textContent = text;
-  $('toast').hidden = false;
-  setTimeout(() => { $('toast').hidden = true; }, 4000);
-}
-
-function newChat() {
-  state = { sessionId: crypto.randomUUID(), executionId: '' };
-  save();
-  $('messages').innerHTML = '';
-  $('resume-banner').hidden = true;
-  $('exec-link').hidden = true;
-  $('session-link').hidden = true;
-  $('starters').hidden = false;
-}
-
-function busy(on) {
-  $('send').disabled = on;
-  $('input').disabled = on;
-  $('typing').hidden = !on;
-}
-
-async function send(text) {
-  text = (text || '').trim();
-  if (!text) return;
-  if (!state.sessionId) newChat();
-  $('starters').hidden = true;
-  addMsg('user', text);
-  await turn(text);
-}
-
-async function turn(text) {
-  const body = { sessionId: state.sessionId, prevExecutionId: state.executionId || '', message: text };
-  if (modelChanged) body.model = $('model').value;
-  busy(true);
+function load() {
   try {
-    const r = await call('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    state.executionId = r.executionId;   // only a completed turn moves the pointer
-    save();
-    addMsg('bot', r.reply, r.steps);
-    setLinks(r.uiUrl, r.sessionUrl);
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved && saved.sessionId) return saved;
+  } catch (e) { /* no storage or bad JSON: start fresh */ }
+  return fresh();
+}
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* page still works */ }
+}
+
+// One chat bubble. Assistant replies link to the execution that produced them.
+function bubble(cls, text, executionId) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + cls;
+  div.textContent = text;
+  if (executionId && cfg.uiUrl) {
+    const a = document.createElement('a');
+    a.href = cfg.uiUrl + '/execution/' + executionId;
+    a.target = '_blank';
+    a.textContent = 'execution';
+    div.append(a);
+  }
+  log.append(div);
+  div.scrollIntoView({block: 'end'});
+  return div;
+}
+
+function render() {
+  log.replaceChildren();
+  document.getElementById('session').textContent = 'session ' + state.sessionId;
+  for (const m of state.transcript) bubble(m.role, m.message, m.executionId);
+  if (state.transcript.length) bubble('note', 'Continuing this session. "New chat" starts over.');
+  if (!cfg.gatewayUrl) bubble('error', 'No gateway config. Start the page with: python -m v2.serve');
+}
+
+// POST one turn. Returns the workflow output {reply, history, executionId, ...} or throws.
+async function callGateway(body) {
+  let res;
+  try {
+    res = await fetch(cfg.gatewayUrl, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.gatewayKey},
+      body: JSON.stringify(body),
+    });
   } catch (e) {
-    addError('⚠ ' + e.message, () => turn(text));   // retry with the same, unchanged pointer
-  } finally {
-    busy(false);
-    $('input').focus();
+    throw new Error('Could not reach the gateway (network or CORS).');
   }
+  const text = await res.text();
+  if (!res.ok) throw new Error('Gateway returned ' + res.status + ': ' + text.slice(0, 200));
+  const data = JSON.parse(text);
+  const out = data.output || data;  // the gateway returns the bare workflow output
+  if (!out.reply || !out.executionId) throw new Error('The turn did not complete: ' + text.slice(0, 200));
+  return out;
 }
 
-async function resume() {
-  $('resume-banner').hidden = true;
+async function send(message) {
+  input.disabled = sendButton.disabled = true;
+  const mine = bubble('user', message);
+  const typing = bubble('assistant typing', 'Thinking…');
   try {
-    const q = new URLSearchParams({ sessionId: state.sessionId, executionId: state.executionId });
-    const r = await call('/session?' + q);
-    if (!r.found) throw new Error('not found');
-    $('messages').innerHTML = '';
-    $('starters').hidden = true;
-    r.history.forEach((h) => addMsg(h.role === 'user' ? 'user' : 'bot', h.message));
-    setLinks(r.uiUrl, r.sessionUrl);
-  } catch (_) {
-    toast("Couldn't restore — starting fresh");
-    newChat();
+    const out = await callGateway({sessionId: state.sessionId, prevExecutionId: state.prev, message});
+    typing.remove();
+    bubble('assistant', out.reply, out.executionId);
+    state.transcript.push({role: 'user', message},
+                          {role: 'assistant', message: out.reply, executionId: out.executionId});
+    state.prev = out.executionId;  // move the pointer only after a completed turn
+    save();
+  } catch (err) {
+    typing.remove();
+    const error = bubble('error', err.message + ' ');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry';
+    retry.onclick = () => { mine.remove(); error.remove(); send(message); };
+    error.append(retry);
+  } finally {
+    input.disabled = sendButton.disabled = false;
+    input.focus();
   }
 }
 
-async function init() {
-  try {   // optional: talk to the Orkes API Gateway instead of the local front door
-    const r = await fetch('config.local.json');
-    if (r.ok) {
-      const loc = await r.json();
-      if (loc.apiBase) api = { base: loc.apiBase.replace(/\/$/, ''), headers: loc.apiKey ? { 'X-API-KEY': loc.apiKey } : {} };
-    }
-  } catch (_) { /* no local gateway config */ }
-  try { cfg = await (await fetch('api/config')).json(); } catch (_) { /* keep defaults */ }
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = '';
+  send(message);
+});
 
-  document.title = cfg.title || document.title;
-  $('title').textContent = cfg.title || 'Wealth advisor chat';
-  $('version').textContent = cfg.version;
-  (cfg.features || []).forEach((f) => $('features').appendChild(el('span', 'chip', f)));
-  (cfg.models || [cfg.model]).filter(Boolean).forEach((m) => {
-    const o = el('option', null, m); o.value = m; $('model').appendChild(o);
-  });
-  if (cfg.model) $('model').value = cfg.model;
-  (cfg.starters || []).forEach((s) => {
-    const b = el('button', 'starter', s); b.type = 'button'; b.onclick = () => send(s);
-    $('starters').appendChild(b);
-  });
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+});
 
-  $('model').onchange = () => { modelChanged = true; };
-  $('composer').onsubmit = (e) => { e.preventDefault(); const t = $('input').value; $('input').value = ''; send(t); };
-  $('new-chat').onclick = newChat;
-  $('resume-new').onclick = newChat;
-  $('resume-continue').onclick = resume;
+document.getElementById('new-chat').onclick = () => { state = fresh(); save(); render(); };
 
-  try { state = JSON.parse(localStorage.getItem(key())) || state; } catch (_) { /* fresh */ }
-  if (state.sessionId && state.executionId) $('resume-banner').hidden = false;
-  else newChat();
-}
-
-init();
+render();
+input.focus();

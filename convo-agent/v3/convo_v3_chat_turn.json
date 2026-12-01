@@ -1,0 +1,214 @@
+{
+  "name": "convo_v3_chat_turn",
+  "description": "One chat turn that can do real work: a classifier decides whether the message needs a client's portfolio, a sub workflow fetches it with live prices, and the LLM answers with those numbers.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "convo-agent@example.com",
+  "timeoutPolicy": "TIME_OUT_WF",
+  "timeoutSeconds": 300,
+  "inputParameters": [
+    "sessionId",
+    "prevExecutionId",
+    "message",
+    "llmProvider",
+    "model",
+    "dataUrl",
+    "pricesUrl",
+    "decisionsUrl"
+  ],
+  "inputTemplate": {
+    "prevExecutionId": "",
+    "llmProvider": "Orkes-OpenAI",
+    "model": "gpt-6-luna",
+    "dataUrl": "https://raw.githubusercontent.com/mangatrai/conductor-demos/main/convo-agent/v3/data/portfolios.json",
+    "pricesUrl": "https://query1.finance.yahoo.com/v8/finance/spark",
+    "decisionsUrl": "https://api.openai.com/v1/decisions"
+  },
+  "tasks": [
+    {
+      "name": "has_prev",
+      "taskReferenceName": "has_prev_ref",
+      "description": "Only load the previous execution when the caller passed its id.",
+      "type": "SWITCH",
+      "evaluatorType": "javascript",
+      "expression": "$.prev ? 'load' : 'new'",
+      "inputParameters": {
+        "prev": "${workflow.input.prevExecutionId}"
+      },
+      "decisionCases": {
+        "load": [
+          {
+            "name": "load_prev",
+            "taskReferenceName": "load_prev_ref",
+            "description": "Read the previous turn's execution by id. Optional: a bad id just starts fresh.",
+            "type": "GET_WORKFLOW",
+            "optional": true,
+            "inputParameters": {
+              "id": "${workflow.input.prevExecutionId}",
+              "includeTasks": false
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "build_history",
+      "taskReferenceName": "build_ref",
+      "description": "Reuse the previous history only if it is a COMPLETED turn of this same session.",
+      "type": "INLINE",
+      "inputParameters": {
+        "prev": "${load_prev_ref.output.workflow}",
+        "sessionId": "${workflow.input.sessionId}",
+        "msg": "${workflow.input.message}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var prev = $.prev;\n  // Reuse the old history only if that turn COMPLETED and belongs to this session.\n  var ok = prev != null && prev.status === 'COMPLETED' && prev.input.sessionId === $.sessionId;\n  var history = ok && prev.output.history ? Array.from(prev.output.history) : [];\n  return {\n    history: history,\n    restored: history.length > 0,\n    messages: history.concat([{role: 'user', message: $.msg}])\n  };\n})();"
+      }
+    },
+    {
+      "name": "get_clients",
+      "taskReferenceName": "roster_ref",
+      "description": "Fetch the advisor's client list, so the classifier can only pick a real client. Optional.",
+      "type": "HTTP",
+      "optional": true,
+      "inputParameters": {
+        "http_request": {
+          "uri": "${workflow.input.dataUrl}",
+          "method": "GET",
+          "accept": "application/json",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 5000
+        }
+      },
+      "retryCount": 1
+    },
+    {
+      "name": "build_question",
+      "taskReferenceName": "question_ref",
+      "description": "Build the Decisions API request: the recent conversation plus two choice questions (intent, client).",
+      "type": "INLINE",
+      "inputParameters": {
+        "roster": "${roster_ref.output.response.body}",
+        "history": "${build_ref.output.result.history}",
+        "msg": "${workflow.input.message}",
+        "model": "gpt-6-luna",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  function list(x) { return x == null ? [] : Array.from(x); }\n  // The client list (the \"CRM\") comes from the data file. raw.githubusercontent.com serves it as text.\n  var data = $.roster;\n  if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { data = null; } }\n  var clients = data && data.clients ? list(data.clients) : [];\n  // The classifier sees the last 6 messages plus the new one, so it can tell who \"she\" is.\n  var lines = list($.history).slice(-6).map(function (m) {\n    return (m.role === 'user' ? 'advisor: ' : 'assistant: ') + String(m.message).slice(0, 300);\n  });\n  lines.push('advisor: ' + $.msg);\n  var choices = clients.map(function (c) {\n    return {value: c.name, description: c.name + ', ' + c.riskProfile + ' risk client of advisor ' + c.advisor};\n  });\n  choices.push({value: 'none', description: 'no specific client, or a client who is not in this list'});\n  return {\n    clients: clients.map(function (c) { return c.name; }),\n    request: {\n      model: $.model,\n      input: lines.join('\\n'),\n      questions: [\n        {type: 'choice', name: 'intent', instructions: \"What does the advisor's LAST message ask for?\",\n         choices: [\n           {value: 'portfolio', description: \"a specific client's holdings, value, allocation or performance\"},\n           {value: 'general', description: 'anything else: concepts, planning math, small talk'}]},\n        {type: 'choice', name: 'client',\n         instructions: 'Which client is the LAST message about? Use the earlier messages to resolve he, she or they.',\n         choices: choices}\n      ]\n    }\n  };\n})();"
+      }
+    },
+    {
+      "name": "decide",
+      "taskReferenceName": "decide_ref",
+      "description": "OpenAI Decisions API: a classifier that can only answer with the listed choices, each with a confidence. The key comes from the Orkes secret openai_api_key. Optional: if it fails, the turn answers as a general question.",
+      "type": "HTTP",
+      "optional": true,
+      "inputParameters": {
+        "http_request": {
+          "uri": "${workflow.input.decisionsUrl}",
+          "method": "POST",
+          "contentType": "application/json",
+          "accept": "application/json",
+          "headers": {
+            "Authorization": "Bearer ${workflow.secrets.openai_api_key}"
+          },
+          "body": "${question_ref.output.result.request}",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 10000
+        }
+      }
+    },
+    {
+      "name": "route",
+      "taskReferenceName": "route_ref",
+      "description": "Turn the classifier's answers into one action: lookup, unknown_client, clarify or general.",
+      "type": "INLINE",
+      "inputParameters": {
+        "answers": "${decide_ref.output.response.body.answers}",
+        "minConfidence": 0.6,
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  // Turn the classifier's answers into ONE action for the Switch. Same answers, same action, every time.\n  var answers = {};\n  (($.answers == null) ? [] : Array.from($.answers)).forEach(function (a) { answers[a.name] = a; });\n  var intent = answers.intent, client = answers.client;\n  var d = {action: 'general', clientName: null,\n           intent: intent ? intent.choice : null, intentConfidence: intent ? intent.confidence : null,\n           client: client ? client.choice : null, clientConfidence: client ? client.confidence : null};\n  if (!intent || !client) {\n    d.reason = 'no decision (classifier unavailable): answered as a general question';\n  } else if (intent.choice !== 'portfolio') {\n    d.reason = 'general question';\n  } else if (client.choice === 'none') {\n    d.action = 'unknown_client'; d.reason = 'portfolio question, but not about a known client';\n  } else if (client.confidence < $.minConfidence) {\n    d.action = 'clarify'; d.reason = 'unsure which client (confidence ' + client.confidence + ' < ' + $.minConfidence + ')';\n  } else {\n    d.action = 'lookup'; d.clientName = client.choice; d.reason = 'portfolio question about ' + client.choice;\n  }\n  return d;\n})();"
+      }
+    },
+    {
+      "name": "need_lookup",
+      "taskReferenceName": "need_lookup_ref",
+      "type": "SWITCH",
+      "description": "Run the portfolio lookup only for action = lookup.",
+      "evaluatorType": "value-param",
+      "expression": "action",
+      "inputParameters": {
+        "action": "${route_ref.output.result.action}"
+      },
+      "decisionCases": {
+        "lookup": [
+          {
+            "name": "get_portfolio",
+            "taskReferenceName": "lookup_ref",
+            "type": "SUB_WORKFLOW",
+            "optional": true,
+            "description": "convo_v3_get_portfolio as a child execution. Optional: a broken lookup still gets an answer.",
+            "subWorkflowParam": {
+              "name": "convo_v3_get_portfolio",
+              "version": 1
+            },
+            "inputParameters": {
+              "clientName": "${route_ref.output.result.clientName}",
+              "dataUrl": "${workflow.input.dataUrl}",
+              "pricesUrl": "${workflow.input.pricesUrl}"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "add_context",
+      "taskReferenceName": "context_ref",
+      "description": "Put what the route found in front of the LLM as a system message, for this turn only (never saved to history).",
+      "type": "INLINE",
+      "inputParameters": {
+        "decision": "${route_ref.output.result}",
+        "lookup": "${lookup_ref.output}",
+        "messages": "${build_ref.output.result.messages}",
+        "clients": "${question_ref.output.result.clients}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  function list(x) { return x == null ? [] : Array.from(x); }\n  // Numbers from other tasks arrive as Java numbers, so wrap them in Number() before using JS number methods.\n  function money(x) { return '$' + Math.round(Number(x)).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, ','); }\n  function pct(x) { return x == null ? 'n/a' : (x >= 0 ? '+' : '') + Number(x).toFixed(1) + '%'; }\n  var d = $.decision, p = $.lookup;  // p: the lookup sub workflow's output, null when it did not run\n  var known = list($.clients).join(', ') || 'none (client data unavailable)';\n  var note = null, lookup = null;\n  if (d.action === 'lookup' && p && p.found) {\n    lookup = {clientName: p.clientName, found: true, live: p.live, asOf: p.asOf, totalValue: p.totalValue,\n              ytdReturnPct: p.ytdReturnPct, subWorkflowId: p.subWorkflowId};\n    var rows = list(p.holdings).map(function (h) {\n      return '- ' + h.symbol + ' (' + h.name + ', ' + h.assetClass + '): ' + h.shares + ' shares x $' + h.price +\n             ' = ' + money(h.value) + ' (' + h.weightPct + '%), today ' + pct(h.dayChangePct) + ', YTD ' + pct(h.ytdPct);\n    });\n    rows.push('- Cash: ' + money(p.cash));\n    note = 'Portfolio data for this answer only. ' +\n           (p.live ? 'Live market prices as of ' + p.asOf + '.' : 'Prices are NOT live: last stored prices from ' + p.asOf + '. Say so.') + '\\n' +\n           p.clientName + ' (' + p.riskProfile + ' risk, advisor ' + p.advisor + '). Total ' + money(p.totalValue) +\n           ', today ' + pct(p.dayChangePct) + ', year to date ' + pct(p.ytdReturnPct) +\n           ' (YTD assumes the holdings did not change this year).\\n' + rows.join('\\n');\n  } else if (d.action === 'lookup') {\n    lookup = {clientName: d.clientName, found: false, error: p ? p.error : 'lookup did not complete',\n              subWorkflowId: p ? p.subWorkflowId : null};\n    note = 'The portfolio lookup for ' + d.clientName + ' failed. Say the data is temporarily unavailable. Do not guess numbers.';\n  } else if (d.action === 'unknown_client') {\n    note = 'The advisor asked about a client who is not in their book. Say so. Known clients: ' + known + '. Do not invent data.';\n  } else if (d.action === 'clarify') {\n    note = 'It is not clear which client the advisor means. Ask which one. Known clients: ' + known + '.';\n  }\n  // The note goes in as a system message right before the new user message, for this turn only.\n  var messages = list($.messages);\n  var last = messages.pop();\n  if (note) messages.push({role: 'system', message: note});\n  messages.push(last);\n  return {messages: messages, note: note, lookup: lookup};\n})();"
+      }
+    },
+    {
+      "name": "chat",
+      "taskReferenceName": "chat_ref",
+      "description": "Answer with the saved AI prompt, the history, this turn's system note and the new message.",
+      "type": "LLM_CHAT_COMPLETE",
+      "inputParameters": {
+        "llmProvider": "${workflow.input.llmProvider}",
+        "model": "${workflow.input.model}",
+        "instructions": "convo_wealth_advisor",
+        "messages": "${context_ref.output.result.messages}",
+        "maxTokens": 500
+      }
+    },
+    {
+      "name": "save_history",
+      "taskReferenceName": "save_ref",
+      "description": "Append the user message and the reply, keep the last 20 messages.",
+      "type": "INLINE",
+      "inputParameters": {
+        "history": "${build_ref.output.result.history}",
+        "msg": "${workflow.input.message}",
+        "reply": "${chat_ref.output.result}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var history = Array.from($.history || []);\n  history.push({role: 'user', message: $.msg}, {role: 'assistant', message: $.reply});\n  return history.slice(-20);  // keep the last 20 messages\n})();"
+      }
+    }
+  ],
+  "outputParameters": {
+    "reply": "${chat_ref.output.result}",
+    "history": "${save_ref.output.result}",
+    "executionId": "${workflow.workflowId}",
+    "sessionId": "${workflow.input.sessionId}",
+    "restored": "${build_ref.output.result.restored}",
+    "decision": "${route_ref.output.result}",
+    "lookup": "${context_ref.output.result.lookup}"
+  }
+}

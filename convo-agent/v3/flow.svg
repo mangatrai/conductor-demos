@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 850" width="1000" height="850" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<title>convo_v3_chat_turn flow</title>
+<style>.t{font-size:13px;font-weight:600;fill:#1d1d1f}.s{font-size:11.5px;fill:#4a4d52}.tag{font-size:10.5px;font-style:italic;fill:#8a909a}.lbl{font-size:11px;fill:#6b6f76}.key{font-size:10.5px;fill:#7c5cc4;font-family:Menlo,Consolas,monospace}.note{font-size:12px;fill:#4a4d52;font-style:italic}.h{font-size:16px;font-weight:700;fill:#1d1d1f}.hs{font-size:12px;fill:#6b6f76}</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6f76"/></marker></defs>
+<rect width="1000" height="850" rx="12" fill="#ffffff"/>
+<text x="20" y="32" class="h">convo_v3_chat_turn: one execution per message</text>
+<text x="20" y="52" class="hs">Input: sessionId, prevExecutionId, message. Output: reply, history, decision, lookup, executionId.</text>
+<rect x="230" y="78" width="280" height="44" rx="8" fill="#fdf3e1" stroke="#d4952b" stroke-width="1.5"/>
+<text x="240" y="96" class="t">has_prev_ref → load_prev_ref</text>
+<text x="240" y="113" class="s">Switch + Get Workflow: previous turn (v1)</text>
+<rect x="230" y="140" width="280" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="240" y="158" class="t">build_ref</text>
+<text x="240" y="175" class="s">Inline: history + new message (v1)</text>
+<rect x="230" y="202" width="280" height="44" rx="8" fill="#e6f0fb" stroke="#3b7dd8" stroke-width="1.5"/>
+<text x="240" y="220" class="t">roster_ref</text>
+<text x="240" y="237" class="s">HTTP: the advisor's client list</text>
+<text x="502" y="220" class="tag" text-anchor="end">optional</text>
+<rect x="230" y="264" width="280" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="240" y="282" class="t">question_ref</text>
+<text x="240" y="299" class="s">Inline: request — intent? which client?</text>
+<rect x="230" y="326" width="280" height="44" rx="8" fill="#efe9fb" stroke="#7c5cc4" stroke-width="1.5"/>
+<text x="240" y="344" class="t">decide_ref</text>
+<text x="240" y="361" class="s">HTTP: OpenAI Decisions API (classifier)</text>
+<text x="502" y="344" class="tag" text-anchor="end">optional</text>
+<rect x="230" y="388" width="280" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="240" y="406" class="t">route_ref</text>
+<text x="240" y="423" class="s">Inline: answers → one action</text>
+<rect x="230" y="450" width="280" height="44" rx="8" fill="#fdf3e1" stroke="#d4952b" stroke-width="1.5"/>
+<text x="240" y="468" class="t">need_lookup_ref</text>
+<text x="240" y="485" class="s">Switch on the action</text>
+<rect x="230" y="512" width="280" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="240" y="530" class="t">context_ref</text>
+<text x="240" y="547" class="s">Inline: system note, this turn only</text>
+<rect x="230" y="574" width="280" height="44" rx="8" fill="#efe9fb" stroke="#7c5cc4" stroke-width="1.5"/>
+<text x="240" y="592" class="t">chat_ref</text>
+<text x="240" y="609" class="s">LLM Chat Complete: the answer</text>
+<rect x="230" y="636" width="280" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="240" y="654" class="t">save_ref</text>
+<text x="240" y="671" class="s">Inline: save history (no lookup data)</text>
+<line x1="370" y1="122" x2="370" y2="140" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="184" x2="370" y2="202" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="246" x2="370" y2="264" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="308" x2="370" y2="326" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="370" x2="370" y2="388" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="432" x2="370" y2="450" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="494" x2="370" y2="512" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="378" y="507" class="lbl" text-anchor="start">general · unknown_client · clarify</text>
+<line x1="370" y1="556" x2="370" y2="574" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="370" y1="618" x2="370" y2="636" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="20" y="202" width="160" height="44" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="30" y="220" class="t">GitHub (raw file)</text>
+<text x="30" y="237" class="s">portfolios.json</text>
+<line x1="230" y1="224" x2="180" y2="224" stroke="#6b6f76" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<rect x="20" y="326" width="160" height="44" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="30" y="344" class="t">OpenAI</text>
+<text x="30" y="361" class="s">POST /v1/decisions</text>
+<line x1="230" y1="348" x2="180" y2="348" stroke="#6b6f76" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<rect x="20" y="574" width="160" height="44" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="30" y="592" class="t">LLM integration</text>
+<text x="30" y="609" class="s">Orkes-OpenAI / Anthropic</text>
+<line x1="230" y1="596" x2="180" y2="596" stroke="#6b6f76" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<text x="24" y="384" class="key">key: Orkes secret</text>
+<text x="24" y="397" class="key">openai_api_key</text>
+<rect x="570" y="428" width="235" height="290" rx="10" fill="#fffaf0" stroke="#d4952b" stroke-width="1.5"/>
+<text x="582" y="448" class="t">lookup_ref · Sub Workflow</text>
+<text x="582" y="465" class="s">convo_v3_get_portfolio (optional)</text>
+<line x1="510" y1="472" x2="570" y2="472" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="518" y="466" class="lbl" text-anchor="start">lookup</text>
+<line x1="570" y1="534" x2="510" y2="534" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="562" y="528" class="lbl" text-anchor="end">numbers</text>
+<rect x="585" y="480" width="205" height="44" rx="8" fill="#e6f0fb" stroke="#3b7dd8" stroke-width="1.5"/>
+<text x="595" y="498" class="t">holdings_ref</text>
+<text x="595" y="515" class="s">HTTP: clients + share counts</text>
+<text x="782" y="498" class="tag" text-anchor="end">optional</text>
+<rect x="585" y="538" width="205" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="595" y="556" class="t">pick_ref</text>
+<text x="595" y="573" class="s">Inline: find the client</text>
+<rect x="585" y="596" width="205" height="44" rx="8" fill="#e6f0fb" stroke="#3b7dd8" stroke-width="1.5"/>
+<text x="595" y="614" class="t">prices_ref</text>
+<text x="595" y="631" class="s">HTTP: live price, today, YTD</text>
+<text x="782" y="614" class="tag" text-anchor="end">optional</text>
+<rect x="585" y="654" width="205" height="44" rx="8" fill="#f2f3f5" stroke="#8a909a" stroke-width="1.5"/>
+<text x="595" y="672" class="t">value_ref</text>
+<text x="595" y="689" class="s">Inline: shares × price, totals</text>
+<line x1="687" y1="524" x2="687" y2="538" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="687" y1="582" x2="687" y2="596" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="687" y1="640" x2="687" y2="654" stroke="#6b6f76" stroke-width="1.4" marker-end="url(#a)"/>
+<rect x="835" y="480" width="145" height="44" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="845" y="498" class="t">GitHub (raw file)</text>
+<text x="845" y="515" class="s">portfolios.json</text>
+<line x1="790" y1="502" x2="835" y2="502" stroke="#6b6f76" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<rect x="835" y="596" width="145" height="44" rx="8" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="845" y="614" class="t">Yahoo Finance</text>
+<text x="845" y="631" class="s">/v8/finance/spark</text>
+<line x1="790" y1="618" x2="835" y2="618" stroke="#6b6f76" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#a)"/>
+<rect x="20" y="740" width="960" height="34" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="34" y="762" class="note">Durability: every finished box is stored on the execution. If chat_ref fails, a rerun starts at chat_ref, so the classifier and the lookup are not called again.</text>
+<rect x="20" y="820" width="18" height="14" rx="3" fill="#efe9fb" stroke="#7c5cc4"/>
+<text x="44" y="831" class="s">AI step</text>
+<rect x="115" y="820" width="18" height="14" rx="3" fill="#e6f0fb" stroke="#3b7dd8"/>
+<text x="139" y="831" class="s">HTTP call</text>
+<rect x="224" y="820" width="18" height="14" rx="3" fill="#f2f3f5" stroke="#8a909a"/>
+<text x="248" y="831" class="s">Inline code</text>
+<rect x="347" y="820" width="18" height="14" rx="3" fill="#fdf3e1" stroke="#d4952b"/>
+<text x="371" y="831" class="s">flow control</text>
+<rect x="477" y="820" width="18" height="14" rx="3" fill="#ffffff" stroke="#9aa0a6" stroke-dasharray="4 3"/>
+<text x="501" y="831" class="s">external service</text>
+<text x="635" y="831" class="s">optional = a failure is recorded and the turn goes on</text>
+</svg>
