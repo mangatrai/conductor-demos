@@ -1,57 +1,122 @@
 {
-  "asOf": "2025-01-31",
+  "_note": "Fictional clients for the convo-agent demo. Holdings are share counts; v3 prices them live. fallbackPrice is used only when live prices are unavailable.",
+  "fallbackPricesAsOf": "2026-11-30",
   "currency": "USD",
   "clients": [
     {
       "name": "Jane Doe",
       "riskProfile": "Moderate",
       "advisor": "Priya Nair",
-      "totalValue": 1250000,
-      "ytdReturnPct": 6.4,
+      "cash": 62500,
       "holdings": [
-        {"symbol": "VTI",  "name": "Vanguard Total Stock Market ETF",   "assetClass": "US Equity",            "value": 500000, "weightPct": 40.0},
-        {"symbol": "VXUS", "name": "Vanguard Total International ETF",  "assetClass": "International Equity", "value": 250000, "weightPct": 20.0},
-        {"symbol": "BND",  "name": "Vanguard Total Bond Market ETF",    "assetClass": "Fixed Income",         "value": 312500, "weightPct": 25.0},
-        {"symbol": "VNQ",  "name": "Vanguard Real Estate ETF",          "assetClass": "Real Estate",          "value": 125000, "weightPct": 10.0},
-        {"symbol": "CASH", "name": "Money Market Fund",                 "assetClass": "Cash",                 "value": 62500,  "weightPct": 5.0}
+        {
+          "symbol": "VTI",
+          "name": "Vanguard Total Stock Market ETF",
+          "assetClass": "US Equity",
+          "shares": 1385,
+          "fallbackPrice": 361.08
+        },
+        {
+          "symbol": "VXUS",
+          "name": "Vanguard Total International ETF",
+          "assetClass": "International Equity",
+          "shares": 3122,
+          "fallbackPrice": 80.08
+        },
+        {
+          "symbol": "BND",
+          "name": "Vanguard Total Bond Market ETF",
+          "assetClass": "Fixed Income",
+          "shares": 4379,
+          "fallbackPrice": 71.37
+        },
+        {
+          "symbol": "VNQ",
+          "name": "Vanguard Real Estate ETF",
+          "assetClass": "Real Estate",
+          "shares": 1314,
+          "fallbackPrice": 95.15
+        }
       ]
     },
     {
       "name": "Raj Patel",
       "riskProfile": "Aggressive",
       "advisor": "Priya Nair",
-      "totalValue": 820000,
-      "ytdReturnPct": 9.1,
+      "cash": 41000,
       "holdings": [
-        {"symbol": "QQQ",  "name": "Invesco QQQ Trust",                 "assetClass": "US Equity",            "value": 492000, "weightPct": 60.0},
-        {"symbol": "VWO",  "name": "Vanguard Emerging Markets ETF",     "assetClass": "International Equity", "value": 164000, "weightPct": 20.0},
-        {"symbol": "AGG",  "name": "iShares Core US Aggregate Bond ETF","assetClass": "Fixed Income",         "value": 123000, "weightPct": 15.0},
-        {"symbol": "CASH", "name": "Money Market Fund",                 "assetClass": "Cash",                 "value": 41000,  "weightPct": 5.0}
+        {
+          "symbol": "QQQ",
+          "name": "Invesco QQQ Trust",
+          "assetClass": "US Equity",
+          "shares": 748,
+          "fallbackPrice": 658.15
+        },
+        {
+          "symbol": "VWO",
+          "name": "Vanguard Emerging Markets ETF",
+          "assetClass": "International Equity",
+          "shares": 2980,
+          "fallbackPrice": 55.04
+        },
+        {
+          "symbol": "AGG",
+          "name": "iShares Core US Aggregate Bond ETF",
+          "assetClass": "Fixed Income",
+          "shares": 1279,
+          "fallbackPrice": 96.2
+        }
       ]
     },
     {
       "name": "Maria Gomez",
       "riskProfile": "Conservative",
       "advisor": "Daniel Okafor",
-      "totalValue": 2400000,
-      "ytdReturnPct": 4.2,
+      "cash": 240000,
       "holdings": [
-        {"symbol": "BND",  "name": "Vanguard Total Bond Market ETF",    "assetClass": "Fixed Income",         "value": 1200000, "weightPct": 50.0},
-        {"symbol": "VTI",  "name": "Vanguard Total Stock Market ETF",   "assetClass": "US Equity",            "value": 720000,  "weightPct": 30.0},
-        {"symbol": "VNQ",  "name": "Vanguard Real Estate ETF",          "assetClass": "Real Estate",          "value": 240000,  "weightPct": 10.0},
-        {"symbol": "CASH", "name": "Money Market Fund",                 "assetClass": "Cash",                 "value": 240000,  "weightPct": 10.0}
+        {
+          "symbol": "BND",
+          "name": "Vanguard Total Bond Market ETF",
+          "assetClass": "Fixed Income",
+          "shares": 16814,
+          "fallbackPrice": 71.37
+        },
+        {
+          "symbol": "VTI",
+          "name": "Vanguard Total Stock Market ETF",
+          "assetClass": "US Equity",
+          "shares": 1994,
+          "fallbackPrice": 361.08
+        },
+        {
+          "symbol": "VNQ",
+          "name": "Vanguard Real Estate ETF",
+          "assetClass": "Real Estate",
+          "shares": 2522,
+          "fallbackPrice": 95.15
+        }
       ]
     },
     {
       "name": "Tom Becker",
       "riskProfile": "Moderate",
       "advisor": "Daniel Okafor",
-      "totalValue": 430000,
-      "ytdReturnPct": -1.8,
+      "cash": 86000,
       "holdings": [
-        {"symbol": "SPY",  "name": "SPDR S&P 500 ETF",                  "assetClass": "US Equity",            "value": 258000, "weightPct": 60.0},
-        {"symbol": "BND",  "name": "Vanguard Total Bond Market ETF",    "assetClass": "Fixed Income",         "value": 86000,  "weightPct": 20.0},
-        {"symbol": "CASH", "name": "Money Market Fund",                 "assetClass": "Cash",                 "value": 86000,  "weightPct": 20.0}
+        {
+          "symbol": "SPY",
+          "name": "SPDR S&P 500 ETF",
+          "assetClass": "US Equity",
+          "shares": 352,
+          "fallbackPrice": 732.92
+        },
+        {
+          "symbol": "BND",
+          "name": "Vanguard Total Bond Market ETF",
+          "assetClass": "Fixed Income",
+          "shares": 1205,
+          "fallbackPrice": 71.37
+        }
       ]
     }
   ]
