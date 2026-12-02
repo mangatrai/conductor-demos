@@ -86,7 +86,7 @@ SCRIPTED = {
         ("M-VOLT", 649.00, 19, "VoltCity 65in 4K TV"),               # not received -> review; the console's outage targets it
         ("M-ACE", 85.00, 12, "Ace Rapid Plumbing service call"),     # work not done -> labor category
         ("M-SALON", 64.00, 26, "Shear Elegance cut & color"),
-        ("M-SKY", 389.40, 85, "SkyBridge AUS-SEA"),                  # outside the dispute window
+        ("M-SKY", 389.40, 100, "SkyBridge AUS-SEA"),                 # outside the dispute window (92+ days is outside on any date)
     ],
     "homeowner": [
         ("M-ACE", 240.00, 8, "Ace Rapid Plumbing water heater"),
