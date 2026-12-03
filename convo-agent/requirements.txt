@@ -2,8 +2,6 @@ requests
 fastapi
 uvicorn
 mcp
-pytest
-playwright
 conductor-python[openai-agents,langchain]>=2,<3
 # v5b (OpenAI Agents SDK): the version conductor-python 2.0.0 works with
 openai-agents==0.22.2
