@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Wealth Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script>
+    // Orkes brand palette (orkes.io): purple primary, cyan accent, navy ink.
+    tailwind.config = { theme: { extend: {
+      fontFamily: { sans: ['"Anek Latin"', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+      colors: {
+        brand: { 50: '#f5f4ff', 75: '#e9e8ff', 100: '#dddcf4', 200: '#cdccff', 300: '#baaeff', 400: '#835edd',
+                 500: '#6c37bd', 600: '#492687', 700: '#342960', 800: '#27223d', 900: '#161526' },
+        aqua: { 50: '#f0fbfc', 100: '#d6f3f8', 400: '#1dcaff', 500: '#13afe4', 700: '#0c80ad' },
+        ink: { 50: '#f6f8fb', 100: '#eef0f5', 200: '#dcdfe8', 300: '#ccd1dc', 400: '#a2a8b5', 500: '#7a8296',
+               600: '#57637f', 700: '#2a3350', 800: '#1e2941', 900: '#0d1224' },
+        ok: { 50: '#e8f7f1', 100: '#cdeee1', 500: '#2daa86', 700: '#1d7a5f' },
+        warn: { 50: '#fff5e8', 100: '#ffe7c7', 500: '#f9911e', 700: '#9a5300' },
+        bad: { 50: '#fdeef0', 100: '#fbd5db', 500: '#ef546b', 700: '#af2e47' },
+      },
+    } } };
+  </script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="h-screen overflow-hidden bg-ink-50 font-sans text-ink-900 antialiased" data-tab="chat">
+
+  <!-- ===== Sign in ===== -->
+  <div id="sign-in" class="hidden h-full items-center justify-center bg-brand-900 px-4">
+    <div class="pointer-events-none absolute inset-0 hero-glow"></div>
+    <form id="sign-in-form" class="relative w-full max-w-md rounded-3xl bg-white p-8 shadow-2xl">
+      <div class="flex items-center gap-3">
+        <div class="brand-grad grid h-11 w-11 place-items-center rounded-2xl text-white" data-icon="sparkles"></div>
+        <div>
+          <div class="text-xl font-bold leading-tight">Wealth Assistant</div>
+          <div class="text-sm text-ink-500">Advisor workspace</div>
+        </div>
+      </div>
+      <h1 class="mt-8 text-2xl font-semibold">Welcome back</h1>
+      <p class="mt-1 text-ink-600">Sign in and pick up your conversation right where you left it.</p>
+      <label class="mt-6 block text-sm font-medium text-ink-700" for="name">Your name</label>
+      <input id="name" required maxlength="60" autocomplete="off" placeholder="e.g. Priya Nair"
+             class="mt-1 w-full rounded-xl border-0 px-4 py-3 text-base ring-1 ring-ink-300 focus:ring-2 focus:ring-brand-400">
+      <div class="mt-4 text-sm text-ink-500">Quick sign in</div>
+      <div id="quick" class="mt-2 grid grid-cols-2 gap-2"></div>
+      <button type="submit" class="brand-grad mt-6 w-full rounded-xl py-3 text-base font-semibold text-white shadow-lg shadow-brand-500/20 hover:opacity-95">Continue</button>
+      <p class="mt-6 text-center text-xs text-ink-400">Powered by Orkes Conductor</p>
+    </form>
+  </div>
+
+  <!-- ===== App ===== -->
+  <div id="app" class="hidden h-full flex-col">
+    <header class="shrink-0 bg-brand-900 text-white">
+      <div class="flex items-center gap-3 px-4 py-3 md:px-6">
+        <div class="brand-grad grid h-9 w-9 place-items-center rounded-xl" data-icon="sparkles"></div>
+        <div class="leading-tight">
+          <div class="text-lg font-bold">Wealth Assistant</div>
+          <div class="hidden text-xs text-brand-200 sm:block">Advisor workspace · Powered by Orkes Conductor</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <button id="new-chat" type="button" class="hidden items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-brand-100 ring-1 ring-white/20 hover:bg-white/10 sm:flex">
+            <span data-icon="plus"></span>New conversation</button>
+          <div class="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3">
+            <div id="avatar" class="brand-grad grid h-7 w-7 place-items-center rounded-full text-xs font-bold"></div>
+            <span id="who" class="max-w-[9rem] truncate text-sm font-medium"></span>
+          </div>
+          <button id="sign-out" type="button" title="Sign out" class="rounded-lg p-2 text-brand-200 hover:bg-white/10 hover:text-white" data-icon="logout"></button>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 border-t border-white/10 bg-brand-800/60 px-4 py-2 md:px-6">
+        <span class="hidden shrink-0 text-xs font-semibold uppercase tracking-wide text-brand-200 sm:block">Agent built with</span>
+        <div id="flavors" role="tablist" aria-label="Agent framework" class="scroll-thin flex gap-1 overflow-x-auto rounded-xl bg-black/20 p-1"></div>
+        <span id="blurb" class="hidden truncate text-sm text-brand-200 lg:block"></span>
+      </div>
+      <nav class="flex border-t border-white/10 md:hidden">
+        <button type="button" data-tab-btn="chat" class="tab flex-1 py-2 text-sm font-semibold">Conversation</button>
+        <button type="button" data-tab-btn="approvals" class="tab flex-1 py-2 text-sm font-semibold">Approvals <span class="pending-count"></span></button>
+      </nav>
+    </header>
+
+    <div class="flex min-h-0 flex-1">
+      <!-- Conversation -->
+      <section id="chat" class="flex min-w-0 flex-1 flex-col">
+        <div id="log" class="scroll-thin flex-1 overflow-y-auto" aria-live="polite"></div>
+        <div class="shrink-0 border-t border-ink-200 bg-white/80 px-4 pb-4 pt-3 backdrop-blur md:px-8">
+          <div class="mx-auto max-w-3xl">
+            <div id="chips" class="scroll-thin -mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1"></div>
+            <form id="ask" class="flex items-end gap-2 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-ink-200 focus-within:ring-2 focus-within:ring-brand-300">
+              <textarea id="message" rows="1" required placeholder="Ask about a client, or ask me to take care of something…"
+                        class="max-h-40 flex-1 resize-none border-0 bg-transparent px-3 py-2 text-base focus:ring-0"></textarea>
+              <button id="send" title="Send" class="brand-grad grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white shadow disabled:opacity-40" data-icon="send"></button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Approvals -->
+      <aside id="panel" class="hidden w-[400px] shrink-0 flex-col border-l border-ink-200 bg-white md:flex">
+        <div class="border-b border-ink-100 px-5 py-4">
+          <div class="flex items-center gap-2">
+            <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-500" data-icon="shield"></span>
+            <h2 class="text-lg font-semibold">Approvals</h2>
+            <span class="pending-count ml-auto"></span>
+          </div>
+          <p class="mt-1 text-sm text-ink-500">Requests that need sign-off before they go through. The right person is chosen by your firm's approval rules.</p>
+        </div>
+        <div id="actions" class="scroll-thin flex-1 space-y-3 overflow-y-auto bg-ink-50/60 p-4"></div>
+        <div id="links" class="border-t border-ink-100 px-5 py-3 text-xs text-ink-500"></div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="toasts" class="pointer-events-none fixed right-4 top-4 z-50 space-y-2"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

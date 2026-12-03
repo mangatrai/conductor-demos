@@ -1,0 +1,140 @@
+{
+  "name": "convo_v5_action",
+  "description": "An account action the v5 chat agent asked for. A decision rule picks who must approve it (the account owner, an advisor, or nobody); the approver answers in the chat web page or the Orkes Human Tasks inbox; then the action runs.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "convo-agent@example.com",
+  "timeoutPolicy": "TIME_OUT_WF",
+  "timeoutSeconds": 604800,
+  "inputParameters": ["clientName", "action", "amount", "details"],
+  "tasks": [
+    {
+      "name": "decide",
+      "taskReferenceName": "decide",
+      "type": "BUSINESS_RULE",
+      "description": "Who must approve? Decision rule 'convo_v5_action_rules' (Definitions > Decision Rules), first matching row wins. Its last row catches anything else and sends it to an advisor.",
+      "inputParameters": {
+        "ruleName": "convo_v5_action_rules",
+        "executionStrategy": "FIRE_FIRST",
+        "inputColumns": {
+          "action": "${workflow.input.action}",
+          "amount": "${workflow.input.amount}"
+        },
+        "outputColumns": ["approver", "reason"]
+      }
+    },
+    {
+      "name": "route",
+      "taskReferenceName": "route",
+      "type": "INLINE",
+      "description": "Turn the rule's answer into an assignee. OWNER = the client (external user, e.g. jane.doe); ADVISOR = the advisors group; NONE = no approval. No rule result also goes to the advisors.",
+      "inputParameters": {
+        "approver": "${decide.output.result.approver}",
+        "reason": "${decide.output.result.reason}",
+        "clientName": "${workflow.input.clientName}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var who = String($.approver || 'ADVISOR');\n  var reason = $.reason ? String($.reason) : 'No rule matched: an advisor reviews it';\n  if (who === 'NONE') {\n    return {approvalNeeded: false, approver: 'NONE', approverLabel: 'No approval needed', reason: reason};\n  }\n  if (who === 'OWNER') {\n    var name = String($.clientName || '');\n    var user = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\\.|\\.$/g, '');\n    return {approvalNeeded: true, approver: 'OWNER', approverLabel: 'Account owner (' + name + ')',\n            assigneeType: 'EXTERNAL_USER', assignee: user, reason: reason};\n  }\n  return {approvalNeeded: true, approver: 'ADVISOR', approverLabel: 'Advisor',\n          assigneeType: 'EXTERNAL_GROUP', assignee: 'advisors', reason: reason};\n})();"
+      }
+    },
+    {
+      "name": "approval_gate",
+      "taskReferenceName": "approval_gate",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "expression": "$.needed ? 'APPROVAL' : 'NO_APPROVAL'",
+      "inputParameters": {
+        "needed": "${route.output.result.approvalNeeded}"
+      },
+      "decisionCases": {
+        "APPROVAL": [
+          {
+            "name": "approval",
+            "taskReferenceName": "approval",
+            "type": "HUMAN",
+            "description": "Waits for the approver. Shows in the Orkes Human Tasks inbox and in the chat web page.",
+            "inputParameters": {
+              "clientName": "${workflow.input.clientName}",
+              "action": "${workflow.input.action}",
+              "amount": "${workflow.input.amount}",
+              "details": "${workflow.input.details}",
+              "why": "${route.output.result.reason}",
+              "approverLabel": "${route.output.result.approverLabel}",
+              "__humanTaskDefinition": {
+                "displayName": "Approve ${workflow.input.action}, USD ${workflow.input.amount}, for ${workflow.input.clientName}",
+                "userFormTemplate": {
+                  "name": "convo_v5_approval_form",
+                  "version": 1
+                },
+                "assignments": [
+                  {
+                    "assignee": {
+                      "user": "${route.output.result.assignee}",
+                      "userType": "${route.output.result.assigneeType}"
+                    },
+                    "slaMinutes": 0
+                  }
+                ],
+                "assignmentCompletionStrategy": "LEAVE_OPEN"
+              }
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "verdict",
+      "taskReferenceName": "verdict",
+      "type": "INLINE",
+      "description": "Approved if no approval was needed or the approver chose APPROVE.",
+      "inputParameters": {
+        "needed": "${route.output.result.approvalNeeded}",
+        "decision": "${approval.output.decision}",
+        "note": "${approval.output.note}",
+        "evaluatorType": "graaljs",
+        "expression": "(function () {\n  var approved = !$.needed || String($.decision) === 'APPROVE';\n  return {approved: approved, status: approved ? 'EXECUTED' : 'REJECTED',\n          decision: $.needed ? String($.decision || '') : 'AUTO', note: $.note ? String($.note) : ''};\n})();"
+      }
+    },
+    {
+      "name": "act_gate",
+      "taskReferenceName": "act_gate",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "expression": "$.approved ? 'ACT' : 'SKIP'",
+      "inputParameters": {
+        "approved": "${verdict.output.result.approved}"
+      },
+      "decisionCases": {
+        "ACT": [
+          {
+            "name": "execute_action",
+            "taskReferenceName": "execute_action",
+            "type": "INLINE",
+            "description": "Carries out the approved action and returns its confirmation number.",
+            "inputParameters": {
+              "clientName": "${workflow.input.clientName}",
+              "action": "${workflow.input.action}",
+              "amount": "${workflow.input.amount}",
+              "details": "${workflow.input.details}",
+              "workflowId": "${workflow.workflowId}",
+              "evaluatorType": "graaljs",
+              "expression": "(function () {\n  var amount = Number($.amount || 0);\n  return {\n    confirmation: 'TX-' + String($.workflowId).slice(0, 8).toUpperCase(),\n    executedAt: new Date().toISOString(),\n    summary: String($.action) + (amount ? ' $' + amount.toLocaleString('en-US') : '') + ' for ' + String($.clientName) + ': ' + String($.details || '')\n  };\n})();"
+            }
+          }
+        ]
+      },
+      "defaultCase": []
+    }
+  ],
+  "outputParameters": {
+    "status": "${verdict.output.result.status}",
+    "approvalNeeded": "${route.output.result.approvalNeeded}",
+    "approver": "${route.output.result.approverLabel}",
+    "rule": "${route.output.result.reason}",
+    "decision": "${verdict.output.result.decision}",
+    "note": "${verdict.output.result.note}",
+    "confirmation": "${execute_action.output.result.confirmation}",
+    "executedAt": "${execute_action.output.result.executedAt}",
+    "summary": "${execute_action.output.result.summary}"
+  }
+}
