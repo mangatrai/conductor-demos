@@ -10,7 +10,7 @@ Each version has its own workflow names and ports.
 | **v2** | A web chat page behind a gateway; reload and resume | API Gateway (local stand-in, plus the Orkes service JSON), sync execution, Get Workflow resume | [v2/README.md](v2/README.md) |
 | **v3** | The bot does real work: portfolio lookup | LLM JSON output as a router, Switch, Sub Workflow, HTTP task (optional, with retry) | [v3/README.md](v3/README.md) |
 | **v4** | The same workflows as MCP tools (Claude Desktop, MCP Inspector) | MCP server over workflows, Orkes MCP Gateway, correlationId sessions | [v4/README.md](v4/README.md) |
-| **v5** | The same bot in ~30 lines of Python | Agents SDK (`Agent`, `@tool`), AGENT task, SIMPLE worker fallback | [v5/README.md](v5/README.md) |
+| **v5** | The same assistant as an AI agent in three frameworks (Conductor Agents SDK, OpenAI Agents SDK, LangChain), with approvals | Agents runtime, Human Task with user form, Business Rule (decision rule), Inline, Switch | [v5/README.md](v5/README.md) |
 
 Every chat turn is one Conductor execution, so you can open any answer in the Conductor UI and see
 how it was produced.
@@ -76,7 +76,7 @@ APIs: `GET /api/versions`, `GET /api/platform`. The page refreshes every 5 s.
 | v2 web | 8720 |
 | v3 web / mock portfolio API | 8730 / 8731 |
 | v4 MCP server (`/mcp`) / mock portfolio API | 8740 / 8741 |
-| v5 web / worker | 8750 / 8751 |
+| v5 web (all three frameworks) | 8750 |
 | Conductor API / UI (OSS defaults) | 8080 / 5000 |
 | Ollama | 11434 |
 
@@ -106,11 +106,11 @@ APIs: `GET /api/versions`, `GET /api/platform`. The page refreshes every 5 s.
 3. Ask Claude about Jane Doe's portfolio. Each tool call is a Conductor execution, linked in the answer.
 4. For Orkes: `v4/gateway/SETUP.md` exposes the same workflows through the Orkes MCP Gateway, with no server code.
 
-**v5: the same bot as a Conductor Agent**
-1. `./convo.sh start v5`, open http://localhost:8750/.
-2. Read `v5/agent.py`: `Agent(name="wealth_advisor", tools=[get_portfolio])`.
-3. `python -m v5.chat --session demo "What's in Jane Doe's portfolio?"` → the `@tool` is called.
-4. `./convo.sh smoke v5` reports `agentMode` (native AGENT task or the reported SIMPLE worker fallback).
+**v5: an AI agent in three frameworks, with approvals**
+1. `python -m v5.register`, then `python -m v5.web` and open http://localhost:8750/.
+2. Sign in as Priya Nair. Ask about Jane Doe's portfolio, then "Move $50,000 of Jane Doe's cash into BND."
+3. The request appears on the Approvals panel and in Orkes → Human Tasks. Approve it as Jane Doe: the assistant finishes it.
+4. Switch the framework at the top (Conductor Agents SDK, OpenAI Agents SDK, LangChain) and try again. See [v5/README.md](v5/README.md).
 
 Run several at once (`./convo.sh start all`) and compare them side by side in the hub.
 

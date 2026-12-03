@@ -1,0 +1,51 @@
+{
+  "name": "convo_v5_approval_form",
+  "version": 1,
+  "jsonSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "type": "object",
+    "properties": {
+      "clientName": { "type": "string", "title": "Client", "readOnly": true },
+      "action": { "type": "string", "title": "Action", "readOnly": true },
+      "amount": { "type": "number", "title": "Amount (USD)", "readOnly": true },
+      "details": { "type": "string", "title": "Details", "readOnly": true },
+      "why": { "type": "string", "title": "Why this needs your approval", "readOnly": true },
+      "decision": {
+        "type": "string",
+        "title": "Decision",
+        "oneOf": [
+          { "const": "APPROVE", "title": "Approve" },
+          { "const": "REJECT", "title": "Reject" }
+        ]
+      },
+      "note": { "type": "string", "title": "Note (shown in the chat)" }
+    },
+    "required": ["decision"]
+  },
+  "templateUI": {
+    "type": "VerticalLayout",
+    "elements": [
+      {
+        "type": "Group",
+        "label": "Request from the advisor chat",
+        "elements": [
+          { "type": "HorizontalLayout", "elements": [
+            { "type": "Control", "scope": "#/properties/clientName" },
+            { "type": "Control", "scope": "#/properties/action" },
+            { "type": "Control", "scope": "#/properties/amount" }
+          ]},
+          { "type": "Control", "scope": "#/properties/details", "options": { "multi": true } },
+          { "type": "Control", "scope": "#/properties/why" }
+        ]
+      },
+      {
+        "type": "Group",
+        "label": "Your decision",
+        "elements": [
+          { "type": "Control", "scope": "#/properties/decision", "options": { "format": "radio" } },
+          { "type": "Control", "scope": "#/properties/note", "options": { "multi": true } }
+        ]
+      }
+    ]
+  }
+}
