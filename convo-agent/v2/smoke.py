@@ -7,7 +7,7 @@ CONVO_GATEWAY_KEY in .env.
 2. The turn ran convo_v1_chat_turn with our session id (read back with the SDK).
 3. A wrong key is rejected.
 4. CORS: a preflight from http://localhost:8720 (the page) is allowed.
-5. CORS: a preflight from another origin is not.
+5. CORS: a preflight from another origin is not (skipped when the gateway allows *).
 6. A failed turn comes back without a reply, so the page shows an error and keeps its pointer.
 7. The page server serves the page and its config.
 """
@@ -91,7 +91,10 @@ def main():
     check("CORS allows the page origin", preflight(url, PAGE_ORIGIN) in (PAGE_ORIGIN, "*"))
     # The gateway always answers with its one allowed origin; the browser blocks any page whose origin differs.
     other = preflight(url, "http://example.com")
-    check("CORS rejects another origin", other not in ("http://example.com", "*"), note="(Allow-Origin=%r)" % other)
+    if other == "*":
+        print("skip CORS rejects another origin (the gateway allows any origin: *)", flush=True)
+    else:
+        check("CORS rejects another origin", other != "http://example.com", note="(Allow-Origin=%r)" % other)
 
     # 6. A failed turn (an unknown model fails the LLM task)
     status, out, raw = post(url, key, {"sessionId": session, "prevExecutionId": "", "message": "Hi",

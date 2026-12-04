@@ -24,7 +24,7 @@ v2 adds no workflow. Memory works exactly as in v1: each turn reads the previous
    | --- | --- |
    | Authentication | API key auth config, for example `wealth-advisor-key`, tied to an application that can run `convo_v1_chat_turn`. Copy the key it shows. |
    | Service | `wealth-advisor`, base path `/api/v1/wealth-advisor`, with the auth config above. |
-   | CORS | Allowed origin `http://localhost:8720`, methods `POST, OPTIONS`, headers `Authorization, Content-Type`. |
+   | CORS | Allowed origin: the page's origin, `http://localhost:8720` (or `http://localhost:8700` for the demo site), or `*` to allow both. Methods `POST, OPTIONS`, headers `Authorization, Content-Type`. |
    | Route | `POST /chat` → workflow `convo_v1_chat_turn`, version 1, synchronous, timeout 30 seconds. |
 
 2. Install `requests` for the smoke test:
@@ -49,7 +49,8 @@ From `convo-agent/`:
 | `python -m v2.serve` | Serves the page on http://localhost:8720/. Ctrl+C stops it. |
 | `python -m v2.smoke` | Automated test through the gateway. Exit code 0 means pass. See [Smoke test](#smoke-test). |
 
-Open **http://localhost:8720/**, not `127.0.0.1:8720`. CORS allows only the exact origin you configured.
+Open **http://localhost:8720/**, not `127.0.0.1:8720`: with a single allowed origin, CORS accepts only that exact origin.
+The same page also runs inside the demo site (`python -m demo`, http://localhost:8700/v2/).
 
 To try it:
 
@@ -57,7 +58,9 @@ To try it:
 2. Reload the page. The conversation comes back, and the next message continues it.
 3. **New chat** starts a fresh session.
 
-Each reply links to its execution in the Orkes UI.
+Each reply links to its execution in the Orkes UI. The panel on the right shows the request the browser just sent
+(route, masked key, body) and the gateway's answer (status, execution id): there is no server of ours in
+between. Inside the demo site it also shows the steps of that execution.
 
 Without the page, the route's cURL from the gateway UI works too:
 
@@ -97,7 +100,7 @@ localStorage is only for redrawing the page.
 | Ran `convo_v1_chat_turn` for our session | The route starts the v1 workflow with the request body as input (read back with the SDK). |
 | Wrong key rejected | A bad key gets 401 or 403. |
 | CORS allows the page origin | A preflight from `http://localhost:8720` is allowed. |
-| CORS rejects another origin | A preflight from another origin is not allowed. |
+| CORS rejects another origin | With one allowed origin, a preflight from another origin is not allowed. Skipped when the gateway allows `*`. |
 | Failed turn has no reply | A turn whose LLM call fails returns no reply, so the page shows an error and keeps its pointer. |
 | Page server | `serve.py` serves the page and its config. |
 
@@ -106,8 +109,8 @@ localStorage is only for redrawing the page.
 - **The API key is visible in the browser.** Anyone with the page can read it from `/config.js`. Its reach is
   one gateway service, one origin and one route. Rotate it after demos. In production the gateway sits behind
   the company's own login.
-- **The page must run on `http://localhost:8720`.** Another port or host is blocked by CORS. To change it,
-  change the allowed origin in the gateway and use `python -m v2.serve --port N`.
+- **With one allowed origin, the page must run on exactly that origin.** Another port or host is blocked by CORS.
+  To change it, change the allowed origin in the gateway and use `python -m v2.serve --port N`, or allow `*`.
 - **A turn slower than the route timeout (30 seconds) comes back as an error.** If that turn still finished in
   Orkes, the page does not know about it, and a retry continues from the turn before.
 - **The transcript on screen can be longer than the model's memory.** The workflow keeps the last 20

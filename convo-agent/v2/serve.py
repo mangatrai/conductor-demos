@@ -4,7 +4,7 @@ The page in web/ is static. This server adds one thing: /config.js, built from t
 gateway URL and key are neither committed nor typed into the browser. It has no API of its own: the page
 calls the Orkes API Gateway directly.
 
-The port matters: the gateway's CORS setting allows only http://localhost:8720.
+The port matters when the gateway's CORS setting allows one origin (http://localhost:8720); `*` allows any.
 """
 import argparse
 import functools
@@ -25,6 +25,11 @@ def config():
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        if self.path != "/config.js":
+            self.send_header("Cache-Control", "no-cache")  # browsers recheck, so an updated page is never stale
+        super().end_headers()
+
     def do_GET(self):
         if self.path != "/config.js":
             return super().do_GET()
