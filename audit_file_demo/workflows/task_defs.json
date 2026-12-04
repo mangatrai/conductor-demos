@@ -1,0 +1,124 @@
+[
+  {
+    "name": "acme_copy_to_input",
+    "description": "Copy a new audit file from the shared drop to the input folder",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "sourceFile"
+    ],
+    "outputKeys": [
+      "file_name",
+      "input_file"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  },
+  {
+    "name": "acme_read_audit_file",
+    "description": "Read the audit file: record count and the months it covers",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "inputFile"
+    ],
+    "outputKeys": [
+      "row_count",
+      "months",
+      "month_counts",
+      "month_options",
+      "months_text"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  },
+  {
+    "name": "acme_filter_by_month",
+    "description": "Copy the chosen month's records into a new file in staging",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "inputFile",
+      "month",
+      "runId"
+    ],
+    "outputKeys": [
+      "staging_file",
+      "staging_path",
+      "staged_rows",
+      "month_label"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  },
+  {
+    "name": "acme_validate_staged_file",
+    "description": "Check the reviewer's enrichment of the staged file",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "stagingFile",
+      "expectedRows",
+      "month"
+    ],
+    "outputKeys": [
+      "valid",
+      "errors",
+      "error_text",
+      "checked_rows"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  },
+  {
+    "name": "acme_enrich_to_outbox",
+    "description": "Add due date, priority and batch details; write the final file to the outbox",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "stagingFile",
+      "month",
+      "runId"
+    ],
+    "outputKeys": [
+      "outbox_file",
+      "batch_id",
+      "rows",
+      "priority_counts"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  },
+  {
+    "name": "acme_archive_original",
+    "description": "Move the original file from input to the archive",
+    "retryCount": 2,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 2,
+    "timeoutSeconds": 120,
+    "responseTimeoutSeconds": 60,
+    "timeoutPolicy": "RETRY",
+    "inputKeys": [
+      "inputFile"
+    ],
+    "outputKeys": [
+      "archive_file"
+    ],
+    "ownerEmail": "audit-demo@example.com"
+  }
+]

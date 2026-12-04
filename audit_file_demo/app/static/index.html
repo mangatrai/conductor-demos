@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit File Processing</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%234f46e5%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-family=%27Arial%27 font-weight=%27bold%27 font-size=%2719%27 fill=%27white%27 text-anchor=%27middle%27%3EA%3C/text%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <style>
+    html.big { font-size: 18px; }
+    [x-cloak] { display: none !important; }
+    .flash { animation: flash 1.4s ease-out; }
+    @keyframes flash { 0% { box-shadow: 0 0 0 3px rgb(99 102 241 / .45); } 100% { box-shadow: 0 0 0 3px rgb(99 102 241 / 0); } }
+    .scroll-thin::-webkit-scrollbar { width: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 antialiased" x-data="auditApp()" x-cloak>
+<div class="flex min-h-screen flex-col">
+
+  <!-- Header -->
+  <header class="shrink-0 border-b border-slate-200 bg-white">
+    <div class="flex flex-wrap items-center gap-4 px-5 py-3">
+      <div class="flex items-center gap-2">
+        <div class="grid h-9 w-9 place-items-center rounded-lg bg-indigo-600 text-lg font-bold text-white">A</div>
+        <div>
+          <div class="text-lg font-bold leading-tight">Audit File Processing</div>
+          <div class="text-xs font-medium uppercase tracking-wide text-slate-500">Acme Software · Audit Operations</div>
+        </div>
+      </div>
+      <div class="ml-auto flex items-center gap-3">
+        <div class="hidden text-right sm:block">
+          <div class="text-xs text-slate-500">Signed in as</div>
+          <div class="text-sm font-semibold" x-text="meta.reviewer"></div>
+        </div>
+        <button @click="newFile()" :disabled="!!busy.newFile"
+                class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60">
+          <span x-text="busy.newFile ? 'Dropping file…' : 'New audit file'"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div x-show="notice" class="border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-900" x-text="notice"></div>
+
+  <main class="grid flex-1 gap-5 p-5 lg:grid-cols-3">
+
+    <!-- Left: tasks + runs -->
+    <section class="space-y-5 lg:col-span-2">
+
+      <!-- Tasks -->
+      <div>
+        <div class="mb-2 flex items-baseline gap-2">
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-600">My tasks</h2>
+          <span class="rounded-full bg-indigo-600 px-2 text-xs font-semibold text-white" x-show="tasks.length" x-text="tasks.length"></span>
+        </div>
+
+        <div x-show="!tasks.length" class="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200">
+          No tasks waiting for you. New audit files show up here as soon as they arrive.
+        </div>
+
+        <div class="space-y-3">
+          <template x-for="t in tasks" :key="t.taskId">
+            <div class="rounded-xl bg-white ring-1 ring-indigo-200" :class="flashIds[t.taskId] ? 'flash' : ''">
+
+              <!-- Choose month -->
+              <template x-if="t.kind === 'month'">
+                <div class="p-5">
+                  <div class="flex flex-wrap items-start gap-2">
+                    <div>
+                      <div class="text-xs font-semibold uppercase tracking-wide text-indigo-600">Choose audit month</div>
+                      <div class="mt-0.5 font-semibold" x-text="t.fileName"></div>
+                      <div class="text-sm text-slate-500"><span x-text="t.input.rowCount"></span> records · received <span x-text="ago(t.since)"></span></div>
+                    </div>
+                  </div>
+                  <div x-show="t.input.problem" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200" x-text="t.input.problem"></div>
+                  <div class="mt-4 flex flex-wrap items-end gap-3">
+                    <label class="block">
+                      <span class="text-xs font-medium text-slate-600">Records to process</span>
+                      <select x-model="monthChoice[t.taskId]"
+                              class="mt-1 block w-64 rounded-lg border-slate-300 bg-white px-3 py-2 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-500">
+                        <option value="">Select a month…</option>
+                        <template x-for="o in (t.input.monthOptions || [])" :key="o.value">
+                          <option :value="o.value" x-text="o.label"></option>
+                        </template>
+                      </select>
+                    </label>
+                    <button @click="submitMonth(t)" :disabled="!monthChoice[t.taskId] || !!busy[t.taskId]"
+                            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                      <span x-text="busy[t.taskId] ? 'Sending…' : 'Stage these records'"></span>
+                    </button>
+                  </div>
+                </div>
+              </template>
+
+              <!-- Enrich staged file -->
+              <template x-if="t.kind === 'enrich'">
+                <div class="p-5">
+                  <div class="flex flex-wrap items-start gap-2">
+                    <div>
+                      <div class="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                        Enrich staged file<span x-show="t.attempt > 1" x-text="' · attempt ' + t.attempt"></span>
+                      </div>
+                      <div class="mt-0.5 font-semibold"><span x-text="t.input.monthLabel"></span> · <span x-text="t.input.stagedRows"></span> records</div>
+                      <div class="text-sm text-slate-500">from <span x-text="t.fileName"></span></div>
+                    </div>
+                  </div>
+
+                  <div x-show="t.input.problems" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+                    <div class="font-semibold">The file didn't pass validation. Please fix:</div>
+                    <div class="mt-1 whitespace-pre-line" x-text="t.input.problems"></div>
+                  </div>
+
+                  <div class="mt-3 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+                    <div class="text-xs font-medium text-slate-500">File location</div>
+                    <div class="mt-0.5 flex items-center gap-2">
+                      <code class="flex-1 break-all text-xs text-slate-800" x-text="t.input.fileLocation"></code>
+                      <button @click="copy(t.input.fileLocation)" class="shrink-0 text-xs font-medium text-indigo-600 hover:underline">Copy</button>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      <button @click="openFile(t.input.stagingFile)"
+                              class="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-indigo-700 ring-1 ring-indigo-300 hover:bg-indigo-50">Open file</button>
+                      <a :href="'/files/download?path=' + encodeURIComponent(t.input.stagingFile)"
+                         class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Download</a>
+                    </div>
+                  </div>
+                  <p class="mt-3 text-sm text-slate-600" x-text="t.input.instructions"></p>
+
+                  <div class="mt-3 flex flex-wrap items-end gap-3">
+                    <label class="block flex-1">
+                      <span class="text-xs font-medium text-slate-600">Note (optional)</span>
+                      <input x-model="notes[t.taskId]" type="text" placeholder="Anything the next team should know"
+                             class="mt-1 block w-full rounded-lg px-3 py-2 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-500">
+                    </label>
+                    <button @click="submitEnrich(t)" :disabled="!!busy[t.taskId]"
+                            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                      <span x-text="busy[t.taskId] ? 'Sending…' : 'Mark complete'"></span>
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Runs -->
+      <div>
+        <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Audit files</h2>
+        <div x-show="!runs.length" class="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200">
+          Nothing processed yet. Use <span class="font-semibold text-slate-700">New audit file</span> to drop one into the shared folder.
+        </div>
+        <div class="space-y-3">
+          <template x-for="r in runs" :key="r.workflowId">
+            <div class="rounded-xl bg-white p-4 ring-1 ring-slate-200">
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="font-semibold" x-text="r.fileName"></div>
+                <span class="rounded-full px-2 py-0.5 text-xs font-semibold ring-1" :class="statusChip(r).cls" x-text="statusChip(r).text"></span>
+                <div class="ml-auto flex items-center gap-3 text-xs text-slate-500">
+                  <span x-text="'Received ' + ago(r.startedAt)"></span>
+                  <a :href="r.orkesUrl" target="_blank" class="font-medium text-indigo-600 hover:underline">View in Orkes</a>
+                </div>
+              </div>
+
+              <ol class="mt-4 grid grid-cols-7 gap-1">
+                <template x-for="(s, i) in r.steps" :key="s.key">
+                  <li class="min-w-0">
+                    <div class="flex items-center">
+                      <div class="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ring-1" :class="STEP_STYLE[s.state]">
+                        <span x-text="s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : i + 1"></span>
+                      </div>
+                      <div x-show="i < r.steps.length - 1" class="mx-1 h-0.5 flex-1 rounded" :class="s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200'"></div>
+                    </div>
+                    <div class="mt-1.5 truncate text-xs font-semibold" :class="s.state === 'pending' ? 'text-slate-400' : 'text-slate-800'" x-text="s.label"></div>
+                    <div class="truncate text-[11px] text-slate-500" :title="s.detail"
+                         x-text="s.state === 'person' ? 'Waiting for ' + meta.reviewer : s.detail"></div>
+                  </li>
+                </template>
+              </ol>
+
+              <div x-show="r.failure" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200" x-text="r.failure"></div>
+
+              <template x-if="r.result">
+                <div class="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 ring-1 ring-emerald-200">
+                  <span><span class="font-semibold" x-text="r.result.records"></span> records for <span class="font-semibold" x-text="r.monthLabel"></span> published · batch <span class="font-mono text-xs" x-text="r.result.batchId"></span></span>
+                  <span class="text-xs text-emerald-800" x-text="priorityText(r.result.priorityCounts)"></span>
+                  <span class="ml-auto flex gap-3">
+                    <button @click="openFile(r.result.outboxFile)" class="font-semibold text-emerald-800 hover:underline">Open</button>
+                    <a :href="'/files/download?path=' + encodeURIComponent(r.result.outboxFile)" class="font-semibold text-emerald-800 hover:underline">Download</a>
+                  </span>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: folders -->
+    <aside>
+      <h2 class="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Folders</h2>
+      <div class="divide-y divide-slate-100 rounded-xl bg-white ring-1 ring-slate-200">
+        <template x-for="f in FOLDERS" :key="f.key">
+          <div class="p-4">
+            <div class="flex items-baseline gap-2">
+              <div class="text-sm font-semibold" x-text="f.label"></div>
+              <div class="text-xs text-slate-400" x-text="f.hint"></div>
+              <div class="ml-auto text-xs font-medium text-slate-500" x-text="(folders[f.key] || []).length"></div>
+            </div>
+            <ul class="scroll-thin mt-2 max-h-40 space-y-1 overflow-y-auto">
+              <li x-show="!(folders[f.key] || []).length" class="text-xs text-slate-400">Empty</li>
+              <template x-for="file in (folders[f.key] || [])" :key="file.path">
+                <li class="group flex items-center gap-2 rounded px-1 py-0.5 text-xs hover:bg-slate-50" :class="flashIds[file.path] ? 'flash' : ''">
+                  <span class="truncate font-mono text-slate-700" :title="file.name" x-text="file.name"></span>
+                  <span class="ml-auto hidden shrink-0 gap-2 group-hover:flex">
+                    <button @click="openFile(file.path)" class="font-medium text-indigo-600 hover:underline">Open</button>
+                    <a :href="'/files/download?path=' + encodeURIComponent(file.path)" class="font-medium text-indigo-600 hover:underline">Download</a>
+                  </span>
+                </li>
+              </template>
+            </ul>
+          </div>
+        </template>
+      </div>
+      <div class="mt-3 flex items-center gap-3 px-1 text-xs text-slate-500">
+        <a :href="meta.orkesUi" target="_blank" class="hover:text-indigo-600 hover:underline">Orkes Conductor</a>
+        <span>·</span>
+        <button @click="reset()" class="hover:text-indigo-600 hover:underline">Start over</button>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- Toasts -->
+<div class="fixed bottom-4 right-4 z-50 space-y-2">
+  <template x-for="m in toasts" :key="m.id">
+    <div class="max-w-sm rounded-lg px-4 py-2 text-sm font-medium text-white shadow-lg" :class="m.bad ? 'bg-rose-600' : 'bg-slate-800'" x-text="m.text"></div>
+  </template>
+</div>
+
+<script>
+const POLL_MS = 1500;
+const STEP_STYLE = {
+  pending: "bg-white text-slate-400 ring-slate-200",
+  active:  "bg-slate-800 text-white ring-slate-800",
+  person:  "bg-indigo-600 text-white ring-indigo-700",
+  done:    "bg-emerald-100 text-emerald-800 ring-emerald-300",
+  warn:    "bg-amber-100 text-amber-800 ring-amber-300",
+  failed:  "bg-rose-600 text-white ring-rose-700",
+};
+const FOLDERS = [
+  { key: "shared_drop", label: "Shared drop", hint: "new files arrive here" },
+  { key: "input",       label: "Input",       hint: "picked up for processing" },
+  { key: "staging",     label: "Staging",     hint: "one month, being enriched" },
+  { key: "outbox",      label: "Outbox",      hint: "final files" },
+  { key: "archive",     label: "Archive",     hint: "processed originals" },
+];
+
+function auditApp() {
+  return {
+    meta: { reviewer: "", orkesUi: "#" },
+    runs: [], tasks: [], folders: {}, notice: null,
+    monthChoice: {}, notes: {}, busy: {}, flashIds: {}, toasts: [],
+    _seen: null,
+
+    async init() {
+      document.addEventListener("keydown", e => {
+        if (e.target.matches("input, select, textarea")) return;
+        if (e.key === "+" || e.key === "=") document.documentElement.classList.add("big");
+        if (e.key === "-") document.documentElement.classList.remove("big");
+      });
+      try { this.meta = await this.api("GET", "/api/meta"); } catch (e) { this.toast(e.message, true); }
+      await this.poll();
+      setInterval(() => this.poll(), POLL_MS);
+    },
+
+    async api(method, path, body) {
+      const r = await fetch(path, { method, headers: { "Content-Type": "application/json" },
+                                    body: body === undefined ? undefined : JSON.stringify(body) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
+      return data;
+    },
+
+    async poll() {
+      let s;
+      try { s = await this.api("GET", "/api/state"); } catch (e) { this.notice = e.message; return; }
+      const ids = [...s.tasks.map(t => t.taskId), ...Object.values(s.folders).flat().map(f => f.path)];
+      if (this._seen) ids.filter(id => !this._seen.has(id)).forEach(id => this.flash(id));
+      this._seen = new Set(ids);
+      this.runs = s.runs; this.tasks = s.tasks; this.folders = s.folders; this.notice = s.notice;
+    },
+
+    flash(id) { this.flashIds[id] = true; setTimeout(() => { delete this.flashIds[id]; }, 1500); },
+
+    toast(text, bad = false) {
+      const id = Math.random();
+      this.toasts.push({ id, text, bad });
+      setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, bad ? 6000 : 3000);
+    },
+
+    async newFile() {
+      this.busy.newFile = true;
+      try {
+        const r = await this.api("POST", "/api/files/new");
+        this.toast(`${r.fileName} dropped in the shared folder`);
+        await this.poll();
+      } catch (e) { this.toast(e.message, true); }
+      finally { this.busy.newFile = false; }
+    },
+
+    async submitMonth(t) {
+      this.busy[t.taskId] = true;
+      try {
+        await this.api("POST", `/api/tasks/${t.taskId}/month`, { month: this.monthChoice[t.taskId] });
+        this.toast("Done. Staging the selected records.");
+        await this.poll();
+      } catch (e) { this.toast(e.message, true); }
+      finally { this.busy[t.taskId] = false; }
+    },
+
+    async submitEnrich(t) {
+      this.busy[t.taskId] = true;
+      try {
+        await this.api("POST", `/api/tasks/${t.taskId}/enrich`, { note: this.notes[t.taskId] || "" });
+        this.toast("Done. Checking the file.");
+        await this.poll();
+      } catch (e) { this.toast(e.message, true); }
+      finally { this.busy[t.taskId] = false; }
+    },
+
+    async openFile(path) {
+      try { await this.api("POST", "/api/files/open", { path }); this.toast("Opened on this computer"); }
+      catch (e) { this.toast(e.message, true); }
+    },
+
+    async copy(text) {
+      try { await navigator.clipboard.writeText(text); this.toast("Location copied"); } catch { this.toast("Copy failed", true); }
+    },
+
+    async reset() {
+      if (!confirm("Stop all open work and empty every folder?")) return;
+      try { await this.api("POST", "/api/demo/reset"); this.monthChoice = {}; this.notes = {}; this.toast("Cleared"); await this.poll(); }
+      catch (e) { this.toast(e.message, true); }
+    },
+
+    statusChip(r) {
+      if (r.status === "COMPLETED") return { text: "Published", cls: "bg-emerald-100 text-emerald-800 ring-emerald-200" };
+      if (r.status === "TERMINATED") return { text: "Stopped", cls: "bg-slate-100 text-slate-600 ring-slate-200" };
+      if (r.status === "FAILED" || r.status === "TIMED_OUT") return { text: "Needs attention", cls: "bg-rose-100 text-rose-800 ring-rose-200" };
+      if (r.humanTask) return { text: "Waiting for " + this.meta.reviewer, cls: "bg-indigo-50 text-indigo-700 ring-indigo-200" };
+      return { text: "Processing", cls: "bg-slate-800 text-white ring-slate-800" };
+    },
+
+    priorityText(c) {
+      if (!c) return "";
+      return ["High", "Medium", "Low"].filter(k => c[k]).map(k => `${c[k]} ${k.toLowerCase()}`).join(" · ") + " priority";
+    },
+
+    ago(iso) {
+      if (!iso) return "";
+      const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+      if (s < 60) return "just now";
+      if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+      if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+      return new Date(iso).toLocaleDateString();
+    },
+  };
+}
+</script>
+</body>
+</html>

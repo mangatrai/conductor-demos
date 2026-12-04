@@ -6,6 +6,7 @@ workflow definitions, workers and scripts.
 | Folder | What it shows |
 |---|---|
 | [`dispute_demo/`](dispute_demo/) | A card issuer's dispute process. One dispute fans out to one case per charge, and the dispute closes only after its last case. Decision-table triage, automatic retries with an operations queue, merchant and cardholder waits, analyst review with a question-and-answer loop, and charges added to an open dispute. Includes a one-screen web console. Runs on Orkes Conductor and on Conductor OSS 3.34+. |
+| [`audit_file_demo/`](audit_file_demo/) | A software company's audit notification file. A shared-folder watcher starts the process; a reviewer chooses the month to process and enriches the staged file (Human tasks, from a web page or the Orkes Task Inbox); validation sends it back until it passes; the final file lands in an outbox. Local folders only. Runs on Orkes Conductor. |
 | [`labs/`](labs/) | Small single-file worker exercises. |
 
 ## Quick start

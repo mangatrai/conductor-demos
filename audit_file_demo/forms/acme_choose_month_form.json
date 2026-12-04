@@ -1,0 +1,95 @@
+{
+  "name": "acme_choose_month_form",
+  "version": 1,
+  "jsonSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "type": "object",
+    "properties": {
+      "fileName": {
+        "type": "string",
+        "title": "File",
+        "readOnly": true
+      },
+      "rowCount": {
+        "type": "string",
+        "title": "Records in file",
+        "readOnly": true
+      },
+      "monthsText": {
+        "type": "string",
+        "title": "Months in file (records)",
+        "readOnly": true
+      },
+      "problem": {
+        "type": "string",
+        "title": "Please check",
+        "readOnly": true
+      },
+      "month": {
+        "type": "string",
+        "title": "Month to process (YYYY-MM)",
+        "pattern": "^[0-9]{4}-[0-9]{2}$"
+      }
+    },
+    "required": [
+      "month"
+    ]
+  },
+  "templateUI": {
+    "type": "VerticalLayout",
+    "elements": [
+      {
+        "type": "Group",
+        "label": "New audit file",
+        "elements": [
+          {
+            "type": "HorizontalLayout",
+            "elements": [
+              {
+                "type": "Control",
+                "scope": "#/properties/fileName"
+              },
+              {
+                "type": "Control",
+                "scope": "#/properties/rowCount"
+              }
+            ]
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/monthsText",
+            "options": {
+              "multi": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "Group",
+        "label": "Your choice",
+        "elements": [
+          {
+            "type": "Control",
+            "scope": "#/properties/problem",
+            "options": {
+              "multi": true
+            },
+            "rule": {
+              "effect": "SHOW",
+              "condition": {
+                "scope": "#/properties/problem",
+                "schema": {
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/month"
+          }
+        ]
+      }
+    ]
+  }
+}

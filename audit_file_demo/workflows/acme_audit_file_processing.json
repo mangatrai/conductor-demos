@@ -1,0 +1,206 @@
+{
+  "name": "acme_audit_file_processing",
+  "description": "Acme Software audit notification file: pick up from the shared drop, reviewer chooses a month, stage that month's records, reviewer enriches the file, validate, enrich automatically, publish to the outbox.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "audit-demo@example.com",
+  "restartable": true,
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "inputParameters": [
+    "sourceFile",
+    "appUrl"
+  ],
+  "tasks": [
+    {
+      "name": "acme_copy_to_input",
+      "taskReferenceName": "copy_to_input",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "sourceFile": "${workflow.input.sourceFile}"
+      }
+    },
+    {
+      "name": "acme_read_audit_file",
+      "taskReferenceName": "read_audit_file",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "inputFile": "${copy_to_input.output.input_file}"
+      }
+    },
+    {
+      "name": "month_loop",
+      "taskReferenceName": "month_loop",
+      "type": "DO_WHILE",
+      "description": "Ask for a month until the reviewer picks one that exists in the file",
+      "inputParameters": {},
+      "loopCondition": "if ($.check_month['result']['valid'] == true) { false; } else { true; }",
+      "loopOver": [
+        {
+          "name": "month_facts",
+          "taskReferenceName": "month_facts",
+          "type": "INLINE",
+          "description": "Form facts as text; the message from a previous attempt (empty on the first)",
+          "inputParameters": {
+            "evaluatorType": "graaljs",
+            "fileName": "${copy_to_input.output.file_name}",
+            "rowCount": "${read_audit_file.output.row_count}",
+            "monthsText": "${read_audit_file.output.months_text}",
+            "lastMessage": "${check_month.output.result.message}",
+            "expression": "(function () { function s(v) { return v === null || v === undefined ? '' : String(v); } return { fileName: s($.fileName), rowCount: s($.rowCount), monthsText: s($.monthsText), problem: s($.lastMessage) }; })()"
+          }
+        },
+        {
+          "name": "acme_choose_month",
+          "taskReferenceName": "choose_month",
+          "type": "HUMAN",
+          "description": "Reviewer chooses which month's records to process",
+          "inputParameters": {
+            "fileName": "${month_facts.output.result.fileName}",
+            "rowCount": "${month_facts.output.result.rowCount}",
+            "monthsText": "${month_facts.output.result.monthsText}",
+            "problem": "${month_facts.output.result.problem}",
+            "monthOptions": "${read_audit_file.output.month_options}",
+            "__humanTaskDefinition": {
+              "displayName": "Choose audit month: ${copy_to_input.output.file_name}",
+              "userFormTemplate": {
+                "name": "acme_choose_month_form",
+                "version": 1
+              },
+              "assignments": [
+                {
+                  "assignee": {
+                    "user": "acme-audit-ops",
+                    "userType": "EXTERNAL_GROUP"
+                  },
+                  "slaMinutes": 0
+                }
+              ],
+              "assignmentCompletionStrategy": "LEAVE_OPEN"
+            }
+          }
+        },
+        {
+          "name": "check_month",
+          "taskReferenceName": "check_month",
+          "type": "INLINE",
+          "description": "Accept the month only if the file has records for it",
+          "inputParameters": {
+            "evaluatorType": "graaljs",
+            "month": "${choose_month.output.month}",
+            "months": "${read_audit_file.output.months}",
+            "monthsText": "${read_audit_file.output.months_text}",
+            "expression": "(function () { var m = ($.month === null || $.month === undefined) ? '' : String($.month).trim(); var ok = false; for (var i = 0; i < $.months.length; i++) { if ($.months[i] === m) { ok = true; } } return ok ? { valid: true, month: m, message: '' } : { valid: false, month: m, message: 'The file has no records for \"' + m + '\". Choose one of: ' + $.monthsText }; })()"
+          }
+        }
+      ]
+    },
+    {
+      "name": "acme_filter_by_month",
+      "taskReferenceName": "filter_by_month",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "inputFile": "${copy_to_input.output.input_file}",
+        "month": "${check_month.output.result.month}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "enrich_loop",
+      "taskReferenceName": "enrich_loop",
+      "type": "DO_WHILE",
+      "description": "Reviewer enriches the staged file until it passes validation",
+      "inputParameters": {},
+      "loopCondition": "if ($.validate_staged_file['valid'] == true) { false; } else { true; }",
+      "loopOver": [
+        {
+          "name": "enrich_facts",
+          "taskReferenceName": "enrich_facts",
+          "type": "INLINE",
+          "description": "Form facts as text; problems from the previous check (empty on the first)",
+          "inputParameters": {
+            "evaluatorType": "graaljs",
+            "stagingFile": "${filter_by_month.output.staging_file}",
+            "stagingPath": "${filter_by_month.output.staging_path}",
+            "monthLabel": "${filter_by_month.output.month_label}",
+            "stagedRows": "${filter_by_month.output.staged_rows}",
+            "appUrl": "${workflow.input.appUrl}",
+            "lastErrors": "${validate_staged_file.output.error_text}",
+            "expression": "(function () { function s(v) { return v === null || v === undefined ? '' : String(v); } var base = s($.appUrl).replace(/\\/$/, ''); return { fileName: s($.stagingFile).split('/').pop(), monthLabel: s($.monthLabel), stagedRows: s($.stagedRows), fileLocation: s($.stagingPath), fileLink: base ? base + '/files/open?path=' + encodeURIComponent(s($.stagingFile)) : '', problems: s($.lastErrors), instructions: 'Open the file, fill in assigned_auditor and audit_type (Remote or Onsite) for every record, save it in place, then mark this task complete.' }; })()"
+          }
+        },
+        {
+          "name": "acme_enrich_file",
+          "taskReferenceName": "enrich_file",
+          "type": "HUMAN",
+          "description": "Reviewer enriches the staged file and marks it complete",
+          "inputParameters": {
+            "fileName": "${enrich_facts.output.result.fileName}",
+            "monthLabel": "${enrich_facts.output.result.monthLabel}",
+            "stagedRows": "${enrich_facts.output.result.stagedRows}",
+            "fileLocation": "${enrich_facts.output.result.fileLocation}",
+            "fileLink": "${enrich_facts.output.result.fileLink}",
+            "problems": "${enrich_facts.output.result.problems}",
+            "instructions": "${enrich_facts.output.result.instructions}",
+            "stagingFile": "${filter_by_month.output.staging_file}",
+            "__humanTaskDefinition": {
+              "displayName": "Enrich staged file: ${filter_by_month.output.month_label}",
+              "userFormTemplate": {
+                "name": "acme_enrich_file_form",
+                "version": 1
+              },
+              "assignments": [
+                {
+                  "assignee": {
+                    "user": "acme-audit-ops",
+                    "userType": "EXTERNAL_GROUP"
+                  },
+                  "slaMinutes": 0
+                }
+              ],
+              "assignmentCompletionStrategy": "LEAVE_OPEN"
+            }
+          }
+        },
+        {
+          "name": "acme_validate_staged_file",
+          "taskReferenceName": "validate_staged_file",
+          "type": "SIMPLE",
+          "inputParameters": {
+            "stagingFile": "${filter_by_month.output.staging_file}",
+            "expectedRows": "${filter_by_month.output.staged_rows}",
+            "month": "${check_month.output.result.month}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "acme_enrich_to_outbox",
+      "taskReferenceName": "enrich_to_outbox",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "stagingFile": "${filter_by_month.output.staging_file}",
+        "month": "${check_month.output.result.month}",
+        "runId": "${workflow.workflowId}"
+      }
+    },
+    {
+      "name": "acme_archive_original",
+      "taskReferenceName": "archive_original",
+      "type": "SIMPLE",
+      "inputParameters": {
+        "inputFile": "${copy_to_input.output.input_file}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "fileName": "${copy_to_input.output.file_name}",
+    "month": "${check_month.output.result.month}",
+    "stagingFile": "${filter_by_month.output.staging_file}",
+    "outboxFile": "${enrich_to_outbox.output.outbox_file}",
+    "batchId": "${enrich_to_outbox.output.batch_id}",
+    "records": "${enrich_to_outbox.output.rows}",
+    "priorityCounts": "${enrich_to_outbox.output.priority_counts}",
+    "archiveFile": "${archive_original.output.archive_file}"
+  }
+}

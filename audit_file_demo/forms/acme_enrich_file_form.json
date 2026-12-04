@@ -1,0 +1,133 @@
+{
+  "name": "acme_enrich_file_form",
+  "version": 1,
+  "jsonSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "type": "object",
+    "properties": {
+      "fileName": {
+        "type": "string",
+        "title": "Staged file",
+        "readOnly": true
+      },
+      "monthLabel": {
+        "type": "string",
+        "title": "Month",
+        "readOnly": true
+      },
+      "stagedRows": {
+        "type": "string",
+        "title": "Records",
+        "readOnly": true
+      },
+      "fileLocation": {
+        "type": "string",
+        "title": "File location",
+        "readOnly": true
+      },
+      "fileLink": {
+        "type": "string",
+        "title": "Open file link",
+        "readOnly": true
+      },
+      "instructions": {
+        "type": "string",
+        "title": "What to do",
+        "readOnly": true
+      },
+      "problems": {
+        "type": "string",
+        "title": "Fix before completing",
+        "readOnly": true
+      },
+      "enrichmentDone": {
+        "type": "boolean",
+        "title": "The file is enriched and saved in staging",
+        "const": true
+      },
+      "note": {
+        "type": "string",
+        "title": "Note (optional)"
+      }
+    },
+    "required": [
+      "enrichmentDone"
+    ]
+  },
+  "templateUI": {
+    "type": "VerticalLayout",
+    "elements": [
+      {
+        "type": "Group",
+        "label": "Staged file",
+        "elements": [
+          {
+            "type": "HorizontalLayout",
+            "elements": [
+              {
+                "type": "Control",
+                "scope": "#/properties/fileName"
+              },
+              {
+                "type": "Control",
+                "scope": "#/properties/monthLabel"
+              },
+              {
+                "type": "Control",
+                "scope": "#/properties/stagedRows"
+              }
+            ]
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/fileLocation"
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/fileLink"
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/instructions",
+            "options": {
+              "multi": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "Group",
+        "label": "Complete",
+        "elements": [
+          {
+            "type": "Control",
+            "scope": "#/properties/problems",
+            "options": {
+              "multi": true
+            },
+            "rule": {
+              "effect": "SHOW",
+              "condition": {
+                "scope": "#/properties/problems",
+                "schema": {
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/enrichmentDone"
+          },
+          {
+            "type": "Control",
+            "scope": "#/properties/note",
+            "options": {
+              "multi": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
