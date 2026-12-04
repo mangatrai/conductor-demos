@@ -151,10 +151,18 @@ def get_progress(name: str):
 
 @app.delete("/api/progress/{name}")
 def reset_progress(name: str):
+    """Start the tour over: clear the challenges and start new v5 conversations (every framework), since v5
+    progress is read from those. The browser clears its own v1 / v2 / v3 conversations. Executions stay on Orkes."""
     with _lock:
         data = _load_progress()
         data.pop(_who(name), None)
         PROGRESS.write_text(json.dumps(data, indent=2))
+    if "chats" in v5web.state:
+        for flavor in v5web.state["chats"]:
+            try:
+                v5web.reset_chat(name, flavor)
+            except Exception:
+                pass  # nothing to start over for this framework
     return {"reset": True}
 
 

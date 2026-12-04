@@ -115,7 +115,7 @@
               <p class="mt-1 text-sm text-ink-500">Unlocked as you complete challenges.</p>
               <div class="mt-4 flex flex-wrap gap-2">${badges}</div>
             </div>
-            ${Site.name() ? `<button data-reset class="mt-3 flex items-center gap-1.5 px-2 text-sm text-ink-400 hover:text-ink-600">${icon('refresh', 'h-4 w-4')}Reset my progress</button>` : ''}
+            ${Site.name() ? `<button data-reset class="mt-3 flex items-center gap-1.5 px-2 text-sm text-ink-400 hover:text-ink-600">${icon('refresh', 'h-4 w-4')}Start the tour over</button>` : ''}
           </aside></section>`;
     }
 
@@ -137,11 +137,7 @@
         const start = document.querySelector('[data-start]');
         if (start) start.addEventListener('click', () => Site.signIn());
         const reset = document.querySelector('[data-reset]');
-        if (reset) reset.addEventListener('click', async () => {
-          if (!confirm('Reset your tour progress? Your conversations are kept.')) return;
-          await Site.api('DELETE', '/api/progress/' + encodeURIComponent(Site.name()));
-          render();
-        });
+        if (reset) reset.addEventListener('click', Site.resetTour);
       } else {
         document.getElementById('main').innerHTML = plain(info);
       }

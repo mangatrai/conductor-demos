@@ -54,6 +54,6 @@ agent = create_agent(model=llm, tools=[get_portfolio, request_action, check_acti
 
 def sessions(rt, **kwargs):
     """Chat sessions for this flavor: one execution per message, transcript in the prompt."""
-    from v5.session import ChatSessions
-    return ChatSessions("v5d", start=lambda prompt: rt.start(agent, prompt).execution_id, respond=None,
+    from v5.session import ChatSessions, start_framework
+    return ChatSessions("v5d", start=lambda prompt: start_framework(rt, agent, prompt), respond=None,
                         mode="per_message", **kwargs)

@@ -63,6 +63,20 @@ def seeded_prompt(history, message):
     return f"Earlier in this chat:\n{text}\n\nNew message from the user: {message}"
 
 
+def start_framework(rt, agent, prompt):
+    """Start an OpenAI Agents SDK / LangChain run and make sure its tool workers are running.
+
+    These agents share their tools with v5a, which runs them under its own per-chat routing. Asking the
+    runtime's worker manager to start again adds any workers this run still needs (running ones are skipped),
+    whichever version was used first in this process."""
+    eid = rt.start(agent, prompt).execution_id
+    try:
+        rt._worker_manager.start()
+    except Exception:
+        pass  # older/newer SDK without it: nothing to add
+    return eid
+
+
 class ChatSessions:
     """start(prompt) -> execution id and respond(execution id, message) come from the flavor (v5a: AgentRuntime).
     mode "long": one execution per chat (v5a). mode "per_message": one execution per message (respond unused)."""
