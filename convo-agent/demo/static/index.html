@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Wealth Assistant on Orkes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/site.css">
+</head>
+<body class="min-h-screen bg-ink-50 font-sans text-ink-900 antialiased">
+  <header id="site-header"></header>
+  <main id="main"></main>
+
+  <script src="/static/site.js"></script>
+  <script>
+    const {esc, icon} = Site;
+    const KIND = {v1: ['terminal', 'Console chat'], v2: ['globe', 'Web page'], v3: ['chart', 'Console chat'],
+                  v4: ['plug', 'AI tools (MCP)'], v5: ['shield', 'Web app']};
+
+    function chip(text, on = true) {
+      return `<span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${on ? 'bg-brand-50 text-brand-600' : 'bg-ink-100 text-ink-400'}">${esc(text)}</span>`;
+    }
+
+    // ------------------------------------------------------------------------------------------------ plain
+    function plain(info) {
+      const cards = info.levels.map((l) => {
+        const [ic, kind] = KIND[l.id];
+        return `<a href="${l.page}" class="fade-in group flex flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-ink-200 transition hover:-translate-y-1 hover:shadow-lg hover:ring-brand-300">
+            <div class="flex items-center gap-3">
+              <span class="brand-grad grid h-11 w-11 place-items-center rounded-2xl text-white">${icon(ic)}</span>
+              <span class="text-sm font-bold uppercase tracking-wide text-brand-500">${l.id}</span>
+              <span class="ml-auto rounded-full bg-ink-100 px-2.5 py-0.5 text-xs font-semibold text-ink-600">${kind}</span>
+            </div>
+            <h3 class="mt-4 text-xl font-bold">${esc(l.title)}</h3>
+            <p class="mt-2 flex-1 text-ink-600">${esc(l.pitch)}</p>
+            <div class="mt-4 flex flex-wrap gap-1.5">${l.features.map((f) => chip(f)).join('')}</div>
+            <span class="mt-5 inline-flex items-center gap-1.5 font-semibold text-brand-500 group-hover:gap-2.5 transition-all">Open ${icon('arrow', 'h-4 w-4')}</span></a>`;
+      }).join('');
+      return `<section class="hero-glow bg-brand-900 text-white">
+          <div class="mx-auto max-w-6xl px-6 pb-16 pt-14">
+            <p class="text-sm font-semibold uppercase tracking-widest text-aqua-300">Orkes Conductor demo</p>
+            <h1 class="mt-3 max-w-3xl text-4xl font-bold leading-tight md:text-5xl">One assistant, <span class="brand-text" style="background-image:linear-gradient(120deg,#baaeff,#1dcaff)">five versions</span></h1>
+            <p class="mt-4 max-w-2xl text-lg text-brand-100">A wealth advisor's assistant, built on Orkes Conductor step by step: from a chat
+              that remembers to an AI agent that takes action, with people approving what matters. Every answer is an
+              Orkes execution you can open.</p>
+          </div></section>
+        <section class="mx-auto -mt-8 grid max-w-6xl gap-5 px-6 pb-16 sm:grid-cols-2 lg:grid-cols-3">${cards}</section>`;
+    }
+
+    // ------------------------------------------------------------------------------------------------ tour
+    function tour(info, done) {
+      const total = Object.keys(info.challenges).length;
+      const count = Object.keys(done).filter((id) => info.challenges[id]).length;
+      const allFeatures = [...new Set(info.levels.flatMap((l) => l.features))];
+      const collected = new Set(info.levels.filter((l) => l.challenges.some((id) => done[id])).flatMap((l) => l.features));
+      const pct = Math.round((count / total) * 100);
+
+      const levels = info.levels.map((l, i) => {
+        const n = l.challenges.filter((id) => done[id]).length;
+        const complete = n === l.challenges.length;
+        const started = n > 0;
+        const items = l.challenges.map((id) => {
+          const c = info.challenges[id];
+          const ok = !!done[id];
+          return `<li class="flex items-start gap-2.5 text-sm">
+              <span class="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${ok ? 'bg-ok-500 text-white' : 'ring-1 ring-ink-300 text-transparent'}">${icon('check', 'h-3 w-3')}</span>
+              <span><span class="font-semibold ${ok ? 'text-ok-700 line-through decoration-ok-400/60' : 'text-ink-800'}">${esc(c.title)}</span>
+              <span class="block text-ink-500">${esc(c.how)}</span></span></li>`;
+        }).join('');
+        return `<li class="fade-in relative flex gap-5 pb-8 last:pb-0">
+            ${i < info.levels.length - 1 ? `<span class="absolute left-6 top-14 h-[calc(100%-3.5rem)] w-0.5 ${complete ? 'bg-ok-400' : 'bg-ink-200'}"></span>` : ''}
+            <span class="relative z-10 grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-lg font-bold
+              ${complete ? 'bg-ok-500 text-white' : started ? 'brand-grad text-white' : 'bg-white text-ink-400 ring-2 ring-ink-200'}">${complete ? icon('check', 'h-6 w-6') : l.level}</span>
+            <div class="min-w-0 flex-1 rounded-3xl bg-white p-5 shadow-sm ring-1 ${complete ? 'ring-ok-100' : 'ring-ink-200'}">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold uppercase tracking-wide text-brand-500">Level ${l.level} · ${l.id}</span>
+                <span class="ml-auto rounded-full ${complete ? 'bg-ok-100 text-ok-700' : 'bg-ink-100 text-ink-600'} px-2.5 py-0.5 text-xs font-semibold">${n} / ${l.challenges.length}</span>
+              </div>
+              <h3 class="mt-1 text-xl font-bold">${esc(l.title)}</h3>
+              <p class="mt-1 text-ink-600">${esc(l.pitch)}</p>
+              <ul class="mt-4 space-y-2.5">${items}</ul>
+              <a href="${l.page}" class="mt-5 inline-flex items-center gap-2 rounded-xl ${complete ? 'bg-ink-100 text-ink-700 hover:bg-ink-200' : 'brand-grad text-white shadow'} px-4 py-2 text-sm font-semibold">
+                ${icon('play', 'h-4 w-4')}${complete ? 'Play again' : started ? 'Continue level' : 'Play level'}</a>
+            </div></li>`;
+      }).join('');
+
+      const badges = allFeatures.map((f) => collected.has(f)
+        ? `<span class="pop flex items-center gap-1.5 rounded-xl brand-grad px-3 py-2 text-sm font-semibold text-white shadow-sm">${icon('check', 'h-4 w-4')}${esc(f)}</span>`
+        : `<span class="flex items-center gap-1.5 rounded-xl border border-dashed border-ink-300 px-3 py-2 text-sm font-semibold text-ink-400">${icon('lock', 'h-4 w-4')}${esc(f)}</span>`).join('');
+
+      return `<section class="hero-glow bg-brand-900 text-white">
+          <div class="mx-auto max-w-6xl px-6 pb-14 pt-12">
+            <p class="text-sm font-semibold uppercase tracking-widest text-aqua-300">The tour</p>
+            <h1 class="mt-3 max-w-3xl text-4xl font-bold leading-tight md:text-5xl">Build an AI assistant on Orkes, level by level</h1>
+            <p class="mt-4 max-w-2xl text-lg text-brand-100">Five levels, each adding one thing. Complete the challenges: each is checked against a real
+              Orkes execution, and collects the Orkes features it used.</p>
+            ${Site.name() ? `<div class="mt-8 max-w-xl">
+                <div class="flex items-end justify-between text-sm"><span class="font-semibold">${count} of ${total} challenges</span>
+                  <span class="text-brand-200">${collected.size} of ${allFeatures.length} features collected</span></div>
+                <div class="mt-2 h-3 overflow-hidden rounded-full bg-white/10"><div class="brand-grad h-full rounded-full transition-all duration-700" style="width:${pct}%"></div></div>
+                ${count === total ? `<p class="pop mt-4 flex items-center gap-2 text-lg font-bold text-aqua-300">${icon('trophy', 'h-6 w-6')}Tour complete. That's the whole platform.</p>` : ''}
+              </div>`
+              : `<button data-start class="mt-8 inline-flex items-center gap-2 rounded-xl brand-grad px-5 py-3 font-semibold shadow-lg">${icon('play', 'h-5 w-5')}Sign in to start</button>`}
+          </div></section>
+        <section class="mx-auto grid max-w-6xl gap-8 px-6 py-12 lg:grid-cols-[1fr_340px]">
+          <ol>${levels}</ol>
+          <aside class="lg:sticky lg:top-6 lg:self-start">
+            <div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-ink-200">
+              <h2 class="flex items-center gap-2 text-lg font-bold">${icon('trophy', 'h-5 w-5 text-brand-500')}Orkes features</h2>
+              <p class="mt-1 text-sm text-ink-500">Unlocked as you complete challenges.</p>
+              <div class="mt-4 flex flex-wrap gap-2">${badges}</div>
+            </div>
+            ${Site.name() ? `<button data-reset class="mt-3 flex items-center gap-1.5 px-2 text-sm text-ink-400 hover:text-ink-600">${icon('refresh', 'h-4 w-4')}Reset my progress</button>` : ''}
+          </aside></section>`;
+    }
+
+    // ------------------------------------------------------------------------------------------------ page
+    async function checkV2() {
+      // The v2 page (same origin) keeps its last execution id in the browser; the server checks that execution.
+      try {
+        const v2 = JSON.parse(localStorage.getItem('convo-v2') || '{}');
+        if (v2.prev && Site.name()) await Site.api('POST', '/api/progress/' + encodeURIComponent(Site.name()) + '/v2', {executionId: v2.prev});
+      } catch (e) { /* not played yet */ }
+    }
+
+    async function render() {
+      const info = Site.info();
+      if (Site.mode() === 'tour') {
+        await checkV2();
+        const done = await Site.refreshProgress();
+        document.getElementById('main').innerHTML = tour(info, done);
+        const start = document.querySelector('[data-start]');
+        if (start) start.addEventListener('click', () => Site.signIn());
+        const reset = document.querySelector('[data-reset]');
+        if (reset) reset.addEventListener('click', async () => {
+          if (!confirm('Reset your tour progress? Your conversations are kept.')) return;
+          await Site.api('DELETE', '/api/progress/' + encodeURIComponent(Site.name()));
+          render();
+        });
+      } else {
+        document.getElementById('main').innerHTML = plain(info);
+      }
+    }
+
+    (async () => {
+      Site.header();
+      await Site.load();
+      document.addEventListener('site:change', render);
+      render();
+    })();
+  </script>
+</body>
+</html>

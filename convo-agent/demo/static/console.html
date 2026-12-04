@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Wealth Assistant console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/site.css">
+</head>
+<body class="flex h-screen flex-col overflow-hidden bg-ink-50 font-sans text-ink-900 antialiased">
+  <header id="site-header"></header>
+
+  <div class="shrink-0 border-b border-ink-200 bg-white px-4 py-3 md:px-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/" class="text-sm font-semibold text-ink-500 hover:text-brand-500">← All versions</a>
+      <span class="hidden h-4 w-px bg-ink-200 sm:block"></span>
+      <span id="level-tag" class="text-xs font-bold uppercase tracking-wide text-brand-500"></span>
+      <h1 id="title" class="text-lg font-bold"></h1>
+      <div class="ml-auto flex items-center gap-2 text-sm">
+        <label class="flex items-center gap-2 text-ink-500">Model
+          <select id="provider" class="rounded-lg border-0 py-1.5 pl-2 pr-8 text-sm text-ink-800 ring-1 ring-ink-300 focus:ring-2 focus:ring-brand-400">
+            <option value="openai">OpenAI (default)</option>
+            <option value="anthropic">Anthropic (Claude)</option>
+          </select></label>
+        <button id="new-session" class="rounded-lg px-3 py-1.5 font-semibold text-ink-700 ring-1 ring-ink-300 hover:bg-ink-50">New session</button>
+      </div>
+    </div>
+    <p id="pitch" class="mt-1 text-sm text-ink-500"></p>
+  </div>
+
+  <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <!-- the console -->
+    <section class="flex min-h-0 flex-1 flex-col bg-ink-900 font-mono text-[15px] text-ink-100">
+      <div class="flex items-center gap-2 border-b border-white/10 px-4 py-2 text-xs text-ink-400">
+        <span class="h-3 w-3 rounded-full bg-[#ff5f57]"></span><span class="h-3 w-3 rounded-full bg-[#febc2e]"></span><span class="h-3 w-3 rounded-full bg-[#28c840]"></span>
+        <span id="cmd" class="ml-3"></span>
+      </div>
+      <div id="screen" class="scroll-dark flex-1 space-y-1 overflow-y-auto px-5 py-4 leading-relaxed"></div>
+      <form id="prompt" class="flex items-center gap-2 border-t border-white/10 px-5 py-3">
+        <span class="font-bold text-aqua-400">you&gt;</span>
+        <input id="input" autocomplete="off" spellcheck="false" placeholder="type a message, Enter to send  (/new starts a new session)"
+               class="flex-1 border-0 bg-transparent p-0 text-ink-100 placeholder:text-ink-600 focus:ring-0">
+      </form>
+    </section>
+
+    <!-- what Orkes did -->
+    <aside class="scroll-thin flex min-h-0 w-full shrink-0 flex-col overflow-y-auto border-l border-ink-200 bg-white lg:w-[440px]">
+      <div class="border-b border-ink-100 px-5 py-4">
+        <div class="flex items-center gap-2">
+          <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand-50 text-brand-500" data-icon="bolt"></span>
+          <h2 class="text-lg font-semibold">What Orkes did</h2>
+          <span id="exec-status" class="ml-auto"></span>
+        </div>
+        <p id="exec-meta" class="mt-1 text-sm text-ink-500">Send a message to see every step Orkes runs for it.</p>
+      </div>
+      <ol id="steps" class="space-y-1 px-3 py-3"></ol>
+      <div id="highlights" class="space-y-2 px-5 pb-4"></div>
+      <div id="challenges" class="hidden border-t border-ink-100 bg-ink-50/70 px-5 py-4"></div>
+    </aside>
+  </div>
+
+  <script src="/static/site.js"></script>
+  <script>
+    const {esc, icon, api} = Site;
+    const VERSION = location.pathname.replace(/\//g, '') || 'v1';
+    const KEY = 'convo-console-' + VERSION;
+    const TYPE = {SWITCH: 'Switch', GET_WORKFLOW: 'Get Workflow', INLINE: 'Inline', HTTP: 'HTTP', SUB_WORKFLOW: 'Sub Workflow',
+                  LLM_CHAT_COMPLETE: 'LLM'};
+    let state = load();
+    let busy = false;
+
+    function load() {
+      try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.sessionId) return s; } catch (e) { /* fresh */ }
+      return {sessionId: VERSION + '-' + crypto.randomUUID().slice(0, 8), prev: '', lines: [], last: ''};
+    }
+    function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* page still works */ } }
+
+    // ------------------------------------------------------------------------------------------------ console
+    function line(l) {
+      if (l.who === 'you') return `<div class="fade-in"><span class="font-bold text-aqua-400">you&gt;</span> ${esc(l.text)}</div>`;
+      if (l.who === 'bot') return `<div class="fade-in whitespace-pre-wrap"><span class="font-bold text-brand-300">bot&gt;</span> ${esc(l.text).replace(/\*\*(.+?)\*\*/g, '<strong class="text-white">$1</strong>')}</div>`;
+      if (l.who === 'meta') return `<div class="fade-in pb-2 text-xs text-ink-500">  ↳ ${l.html}</div>`;
+      return `<div class="fade-in text-ink-500">${esc(l.text)}</div>`;
+    }
+    function draw(extra = '') {
+      const banner = [{who: 'sys', text: `session ${state.sessionId}  ·  each message is one run of convo_${VERSION}_chat_turn`}];
+      $('screen').innerHTML = [...banner, ...state.lines].map(line).join('') + extra;
+      $('screen').scrollTop = $('screen').scrollHeight;
+    }
+    const $ = (id) => document.getElementById(id);
+
+    async function send(text) {
+      if (busy) return;
+      if (text === '/new') { newSession(); return; }
+      busy = true;
+      state.lines.push({who: 'you', text});
+      draw('<div class="text-ink-500 caret">  working</div>');
+      let eid;
+      try {
+        eid = (await api('POST', `/api/console/${VERSION}/turn`, {sessionId: state.sessionId, prevExecutionId: state.prev,
+               message: text, provider: $('provider').value, name: Site.name()})).executionId;
+      } catch (e) {
+        state.lines.push({who: 'sys', text: '(error: ' + e.message + ')'}); busy = false; save(); draw(); return;
+      }
+      state.last = eid;
+      let ex;
+      for (let i = 0; i < 120; i++) {
+        try { ex = await api('GET', `/api/console/${VERSION}/execution/${eid}?name=${encodeURIComponent(Site.name())}`); } catch (e) { ex = null; }
+        if (ex) steps(ex);
+        if (ex && ex.status !== 'RUNNING') break;
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if (ex && ex.status === 'COMPLETED') {
+        state.lines.push({who: 'bot', text: ex.reply || ''});
+        state.prev = eid;  // only a completed turn moves the memory pointer
+      } else {
+        state.lines.push({who: 'sys', text: `(turn ended ${ex ? ex.status : 'with no answer'}; open the execution to see why)`});
+      }
+      const facts = [ex && ex.totalMs ? (ex.totalMs / 1000).toFixed(1) + ' s' : '', ex && ex.restored ? 'memory: previous turn' : 'memory: new conversation',
+                     ex ? ex.provider : ''].filter(Boolean).map(esc);
+      facts.push(`<a href="${esc(ex ? ex.url : '#')}" target="_blank" rel="noopener" class="text-aqua-400 hover:underline">View in Orkes ↗</a>`);
+      state.lines.push({who: 'meta', html: facts.join('  ·  ')});
+      busy = false;
+      save();
+      draw();
+      await Site.refreshProgress();
+      Site.challengeStrip(VERSION, $('challenges'));
+    }
+
+    function newSession() {
+      state = {sessionId: VERSION + '-' + crypto.randomUUID().slice(0, 8), prev: '', lines: [], last: ''};
+      save(); draw(); $('steps').innerHTML = ''; $('highlights').innerHTML = ''; $('exec-status').innerHTML = '';
+      $('exec-meta').textContent = 'New session. Send a message to see every step Orkes runs for it.';
+    }
+
+    // ------------------------------------------------------------------------------------------------ steps panel
+    function steps(ex) {
+      const tone = {COMPLETED: 'bg-ok-100 text-ok-700', RUNNING: 'bg-brand-50 text-brand-600'}[ex.status] || 'bg-bad-100 text-bad-700';
+      $('exec-status').innerHTML = `<span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}">${esc(ex.status.toLowerCase())}</span>`;
+      $('exec-meta').innerHTML = `${ex.totalMs ? `Took ${(ex.totalMs / 1000).toFixed(1)} s. ` : ''}<a href="${esc(ex.url)}" target="_blank" rel="noopener" class="font-semibold text-brand-500 hover:underline">Open this execution in Orkes ↗</a>`;
+      $('steps').innerHTML = ex.steps.map((s) => {
+        const dot = {done: 'bg-ok-500', running: 'bg-brand-400 pulse-dot', failed: 'bg-bad-500', skipped: 'bg-ink-200', pending: 'bg-ink-200'}[s.status];
+        const dim = s.status === 'skipped' || s.status === 'pending';
+        return `<li class="flex items-start gap-3 rounded-xl px-2 py-1.5 ${s.status === 'running' ? 'bg-brand-50' : ''}" style="margin-left:${s.depth * 18}px" title="${esc(s.description)}">
+            <span class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot}"></span>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center gap-2"><span class="truncate text-sm font-medium ${dim ? 'text-ink-400' : 'text-ink-800'}">${esc(s.label)}</span>
+                <span class="shrink-0 rounded bg-ink-100 px-1.5 text-[11px] font-semibold text-ink-500">${esc(TYPE[s.type] || s.type)}</span></span>
+              ${s.note ? `<span class="block text-xs text-brand-500">${esc(s.note)}</span>` : ''}
+              ${s.status === 'skipped' ? '<span class="block text-xs text-ink-400">skipped</span>' : ''}
+              ${s.status === 'failed' ? `<span class="block text-xs text-bad-700">failed${s.optional ? ' (optional, the turn goes on)' : ''}</span>` : ''}
+            </span>
+            <span class="shrink-0 text-xs tabular-nums text-ink-400">${s.ms != null ? (s.ms >= 1000 ? (s.ms / 1000).toFixed(1) + ' s' : s.ms + ' ms') : ''}</span></li>`;
+      }).join('');
+      highlights(ex);
+    }
+
+    function card(iconName, title, body, tone = 'brand') {
+      const t = {brand: 'bg-brand-50 text-brand-600', ok: 'bg-ok-50 text-ok-700', muted: 'bg-ink-100 text-ink-600'}[tone];
+      return `<div class="flex gap-3 rounded-2xl p-3 ${t}"><span class="mt-0.5">${icon(iconName, 'h-5 w-5')}</span>
+          <div class="min-w-0 text-sm"><div class="font-semibold">${title}</div><div class="opacity-90">${body}</div></div></div>`;
+    }
+    function highlights(ex) {
+      if (ex.status === 'RUNNING') { $('highlights').innerHTML = ''; return; }
+      const out = [ex.restored ? card('refresh', 'Memory', 'Read the previous turn\'s execution and carried its history forward.', 'ok')
+                                : card('sparkles', 'Memory', 'First turn of this session: nothing to load.', 'muted')];
+      if (VERSION === 'v3' && ex.decision) {
+        out.push(card('bolt', `Classifier: ${esc(ex.decision.action || '')}`, esc(ex.decision.reason || '')));
+      }
+      if (VERSION === 'v3' && ex.lookup) {
+        const l = ex.lookup;
+        out.push(l.found ? card('chart', `Looked up ${esc(l.clientName)}`,
+          `Total ${Number(l.totalValue || 0).toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0})}, ${l.live ? 'live prices' : 'stored prices'}${l.asOf ? ' as of ' + esc(l.asOf) : ''}.`, 'ok')
+          : card('chart', 'Lookup', esc(l.error || 'No result.'), 'muted'));
+      }
+      $('highlights').innerHTML = out.join('');
+    }
+
+    // ------------------------------------------------------------------------------------------------ start
+    $('prompt').addEventListener('submit', (e) => { e.preventDefault(); const t = $('input').value.trim(); if (t) { $('input').value = ''; send(t); } });
+    $('new-session').addEventListener('click', newSession);
+    $('provider').addEventListener('change', () => { try { localStorage.setItem('convo-console-provider', $('provider').value); } catch (e) { /* ignore */ } });
+    document.addEventListener('site:change', async () => { await Site.refreshProgress(); Site.challengeStrip(VERSION, $('challenges')); });
+    (async () => {
+      Site.header();
+      document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
+      try { $('provider').value = localStorage.getItem('convo-console-provider') || 'openai'; } catch (e) { /* default */ }
+      const info = await Site.load();
+      const level = info.levels.find((l) => l.id === VERSION);
+      document.title = `${level.title} · ${VERSION}`;
+      $('level-tag').textContent = `Level ${level.level} · ${VERSION}`;
+      $('title').textContent = level.title;
+      $('pitch').textContent = level.pitch;
+      $('cmd').textContent = `python -m ${VERSION}.chat`;
+      draw();
+      $('input').focus();
+      await Site.refreshProgress();
+      Site.challengeStrip(VERSION, $('challenges'));
+      if (state.last) { try { steps(await api('GET', `/api/console/${VERSION}/execution/${state.last}`)); } catch (e) { /* old run gone */ } }
+    })();
+  </script>
+</body>
+</html>

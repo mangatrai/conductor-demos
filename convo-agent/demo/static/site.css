@@ -1,0 +1,20 @@
+/* Extras Tailwind's CDN build doesn't cover. */
+.brand-grad { background-image: linear-gradient(120deg, #835edd, #1dcaff); }
+.brand-text { background-image: linear-gradient(120deg, #6c37bd, #13afe4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero-glow { background: radial-gradient(60rem 26rem at 10% 0%, rgb(131 94 221 / .35), transparent 60%),
+                         radial-gradient(50rem 26rem at 95% 100%, rgb(29 202 255 / .18), transparent 60%); }
+svg { display: block; }
+input:focus, textarea:focus, select:focus { outline: none; }
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #ccd1dc; border-radius: 3px; }
+.scroll-dark::-webkit-scrollbar { width: 6px; }
+.scroll-dark::-webkit-scrollbar-thumb { background: #2a3350; border-radius: 3px; }
+.fade-in { animation: fade .25s ease-out; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.pulse-dot { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(131 94 221 / .5); } 50% { box-shadow: 0 0 0 6px rgb(131 94 221 / 0); } }
+.pop { animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes pop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.caret::after { content: '▋'; animation: blink 1s steps(1) infinite; color: #1dcaff; margin-left: 2px; }
+@keyframes blink { 50% { opacity: 0; } }
+pre.json { white-space: pre-wrap; word-break: break-word; }

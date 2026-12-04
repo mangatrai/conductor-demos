@@ -1,17 +1,21 @@
 # PRD: Conversational Agent Demo on Orkes Conductor
 
-Nov 19, 2026 · @Mangat · **Rev 3** (Dec 2, 2026)
+Nov 19, 2026 · @Mangat · **Rev 4** (Dec 3, 2026)
+
+Rev 4 changes: v5 is built and merged. Three frameworks: Conductor Agents SDK, OpenAI Agents SDK and LangChain;
+Claude Agent SDK is not built (see [v5](#v5-an-ai-agent-in-three-frameworks-with-approvals)). v5 adds actions with
+approvals: a decision rule picks the approver, the approval is a Human task. One web page serves all three
+frameworks. The old hub, launcher and OSS-era design docs are removed. Next: the
+[demo site](#demo-site-next).
 
 Rev 3 changes: v1–v4 are built Orkes-only and merged; their specs below are updated to what was built.
-v4 is "API v2" on the API Gateway with MCP on, not a separate MCP product. v5 becomes three flavors of the same
-agent (Conductor AgentSpan, OpenAI Agents SDK, Claude Agent SDK) and is parked. See [Status](#status).
+v4 is "API v2" on the API Gateway with MCP on, not a separate MCP product.
 
 Rev 2 changes: one execution per turn instead of a long-running loop; no Human task for chat input;
 browser calls the Orkes API Gateway directly (no proxy); a "real work" step before customers see it;
 MCP Gateway + Claude Desktop; Agents SDK moves to last. A devil's-advocate review is at the end.
 
-The other files in `design/` (`architecture.md`, `platform.md`, `v1.md`–`v5.md`) describe the first build for
-Conductor OSS + Ollama and are outdated. This PRD and each version's `convo-agent/vN/README.md` are current.
+This PRD and each version's `convo-agent/vN/README.md` are the current documents.
 
 ## Status
 
@@ -21,10 +25,9 @@ Conductor OSS + Ollama and are outdated. This PRD and each version's `convo-agen
 | v2 | Done | `convo-agent/v2/` — page on API v1 (`wealth-advisor` service) |
 | v3 | Done | `convo-agent/v3/` — `convo_v3_chat_turn` + `convo_v3_get_portfolio` |
 | v4 | Done | `convo-agent/v4/` — API v2 (`wealth-advisor-v2` service) as MCP tools, Claude Desktop |
-| v5 | Parked | Three flavors planned, see [v5](#v5-the-same-agent-in-three-frameworks) |
+| v5 | Done | `convo-agent/v5/` — agents `convo_v5a/b/d_advisor`, action workflow `convo_v5_action`, one web page |
+| Demo site | Next | See [Demo site](#demo-site-next) |
 
-Leftovers for the end: the hub and launcher (`convo-agent/hub/`, `convo.sh`, `common/launcher.py`) become one
-"evolution" page for v1 → v5; the root `convo-agent/README.md` and the old `v5/` code still describe the OSS build.
 Optional: point the v2 page at API v2 so the web page also does portfolio lookups (needs CORS on that service).
 
 ## Overview
@@ -94,8 +97,9 @@ Each version builds on the previous one and must be demo-able alone. **Do not sh
 | v2 | Chat web page calling the API Gateway; resume prompt | Real app, no backend code | API Gateway (routes, CORS, API key) | UI + one static HTML page |
 | v3 | Portfolio lookup inside the turn, live prices | The chat does real work, visibly | Sub Workflow, HTTP task with a secret, Inline, Switch, environment variables | UI |
 | v4 | The v3 workflows as API v2: REST routes and MCP tools, used from Claude Desktop | Conductor is the agent backbone; any agent can use the same business workflows | API Gateway with MCP, route input schemas | UI config |
-| v5 | The same agent in three frameworks: Conductor AgentSpan, OpenAI Agents SDK, Claude Agent SDK | Bring your own agent framework; Orkes runs it with the same audit trail | Conductor Agents (AgentSpan), AGENT task, framework adapters | Python + UI |
-| Later | Advisor handoff (Human task) or RAG, per prospect | Human-in-the-loop / real documents | Human task, LLM Search Index | UI |
+| v5 | An AI agent in three frameworks (Conductor Agents SDK, OpenAI Agents SDK, LangChain) that can act, with approvals | Bring your own agent framework; Orkes runs it, and people sign off on what it does | Conductor Agents, Human task with user form, decision rule (Business Rule task) | Python + one web page |
+| Demo site | One site for all versions; plain or guided-tour mode | The whole journey in one place | — | Python + web |
+| Later | RAG over real documents, per prospect | Answers from the customer's own documents | LLM Search Index | UI |
 
 ## Step 0: platform checks (no demo)
 
@@ -233,35 +237,64 @@ call the API, not a separate product.
 Orkes; `python -m v4.smoke` passes 5 checks over MCP (tool list, known / unknown client, chat with lookup,
 follow-up with `prevExecutionId`).
 
-### v5: the same agent in three frameworks
+### v5: an AI agent in three frameworks, with approvals
 
-**Parked (Dec 2, 2026).** The pitch: Orkes runs your agent whatever framework it is written in, with the same
-audit trail and the same business workflows as tools. One wealth-advisor agent, three implementations:
+**Built (Dec 3, 2026).** The pitch: Orkes runs your agent whatever framework it is written in, and people sign
+off on what it does. One wealth-advisor agent, three implementations, one web page that switches between them:
 
-| Flavor | Framework | How Orkes runs it |
+| Flavor | Framework | How a conversation is held |
 | --- | --- | --- |
-| v5a | Conductor's agent library, AgentSpan (`conductor-python` 2.x, `from conductor.ai.agents import Agent, AgentRuntime`) | Native: each run is a Conductor execution; deploy and call from a workflow with an AGENT task (`agentType` = `conductor`, `name`, `prompt`, `sessionId`). |
-| v5b | OpenAI Agents SDK | Bring-your-own agent run by Orkes. **Verify** the adapter and what one execution shows (steps, tool calls). |
-| v5c | Claude Agent SDK | Bring-your-own agent run by Orkes. **Verify** as for v5b. |
+| v5a | Conductor Agents SDK (`conductor.ai.agents`) | One long-running execution per conversation. The agent answers by calling a human tool; its reply waits in a Human task until the next message completes it. |
+| v5b | OpenAI Agents SDK | One execution per message; the prompt carries the transcript. |
+| v5d | LangChain (`create_agent`) | As v5b. The migration story: an existing LangChain agent runs on Orkes without a rewrite. |
 
-Common to all three:
+In all three, Orkes makes the model calls and runs the agent loop; each tool is a worker task. Same persona and
+tools; the **model decides** when to call a tool (v3 decides in the workflow):
 
-- Same persona (the saved AI prompt `convo_wealth_advisor`) and one tool, `get_portfolio(clientName)`, backed by
-  the existing workflow `convo_v3_get_portfolio`, so the comparison is only the framework. Unlike v3, the
-  **model decides** when to call the tool (v3 decides in the workflow with a classifier and a Switch).
-- Memory across runs with a session id. **Verify** per flavor how it is kept and whether a run can miss it.
-- Models from the cluster's integrations (OpenAI and Anthropic).
+- `get_portfolio(clientName)` → `convo_v3_get_portfolio`.
+- `request_action(clientName, action, amount, details)` → `convo_v5_action`. `action` is an enum (buy, sell,
+  move_cash, transfer_out, send_statement), so the model can only fill in a typed request.
+- `check_action(requestId)`.
 
-Plan when resumed: first a small probe per flavor (does it run on the cluster, does session memory carry over,
-where do the executions appear), then decide the design. Replace the old OSS `convo-agent/v5/` code, as was done
-for v2 and v4.
+**Approvals (`convo_v5_action`):** a Business Rule task reads the decision rule `convo_v5_action_rules` (editable
+in Orkes) and picks the approver: the account owner (over $10,000, or any money leaving the account), the
+advisors group (smaller trades and cash moves), or nobody (a statement copy). Anything unmatched goes to an advisor.
+The approval is a Human task with a user form (Approve / Reject, note), answered on the web page or in the Orkes
+inbox. Then the action runs. The last step is a stand-in for the brokerage system and returns a confirmation number.
 
-**Known from the SDK source (AgentSpan):** the session lookup runs in the Python client, not the server. It
-uses search (index lag) and silently returns no history on any error. **Verify** that an AGENT task with
-`sessionId` gets memory at all.
+**Returning users:** the app keeps `conversation → execution ids`. For v5a, a waiting execution takes the next
+message; an ended one (for example `max_turns`) is continued in a new execution seeded with the transcript.
 
-**Acceptance:** for each flavor, run 1 "My client is 55, retiring at 62"; run 2 "How many years left?" answers 7;
-"What's in Jane Doe's portfolio?" calls `get_portfolio`; every run is visible as an execution in Orkes.
+**Not built: Claude Agent SDK.** Orkes runs it as one worker task on the host, with Claude called directly and
+Claude Code tools (portfolio via the v4 MCP endpoint). It suits coding and ops agents; for this assistant we want
+Orkes to run the model calls and each tool as separate steps. Noted in `convo-agent/v5/README.md`.
+
+**Acceptance (met, `python -m v5.smoke v5a|v5b|v5d`):** "My client is 55, retiring at 62", then "How many years
+left?" answers 7; "What's in Jane Doe's portfolio?" calls `get_portfolio`; signing in again continues the
+conversation; a $50,000 move is approved by the account owner and done; a statement needs no approval; a $5,000
+buy is declined by an advisor; every execution is visible in Orkes.
+
+## Demo site (next)
+
+One site for the whole journey, so a demo stays in the browser. One FastAPI app, one command, one port.
+
+- **Home:** the five versions as a journey, v1 → v5, each with what it adds and the Orkes features it shows.
+- **A page per version:**
+  - v1 and v3: a console-style chat (looks like the terminal, runs the same workflows) with a live
+    "what Orkes did" panel: the steps of the current execution as they run, with timings and a link to it.
+  - v2: the existing page, still calling the API Gateway from the browser.
+  - v4: the MCP tools from the gateway's MCP endpoint, listed and callable, plus the Claude Desktop setup.
+  - v5: the existing page.
+- **Two modes, one flip switch** (choose per audience):
+  - **Plain:** home plus version pages.
+  - **Guided tour:** the versions as levels. Each level has one or two challenges, checked against real
+    executions (for example "Tell it your client's age, then ask years left": done when the execution read the
+    previous turn). Completing them collects the Orkes features used (Switch, Get Workflow, LLM, HTTP, Sub
+    Workflow, MCP Gateway, Human task, decision rule, agent frameworks). Progress is kept per signed-in name.
+- The old hub and launcher are removed; this replaces them.
+
+**Acceptance:** every version runs from the site; the flip switch changes mode without losing progress; each
+challenge completes only from a matching execution.
 
 ## Environment
 
@@ -275,7 +308,7 @@ uses search (index lag) and silently returns no history on any error. **Verify**
 - [x] Step 0 items 2, 3, 6: Get Workflow reads a completed execution's output by id; API Gateway (with MCP) is on
   the cluster; the scripts' application key can define and run workflows but not manage schemas (create those in the UI).
 - [ ] Step 0 item 4: how long completed executions are kept (resume depends on it).
-- [ ] Step 0 item 5: `conductor.integrations.ai.enabled=true` (needed for v5a).
+- [x] Step 0 item 5: the Agents runtime is on (v5 runs on the cluster).
 - [ ] A Switch branch not taken: does `${load_prev_ref.output.workflow}` resolve to null?
 - [x] API Gateway run-as identity: the application behind the auth config; the workflow input also gets
   `requestMetadata`. The terminal chat sets correlationId = sessionId; through the gateway, turns are linked by
@@ -283,9 +316,10 @@ uses search (index lag) and silently returns no history on any error. **Verify**
 - [x] MCP: Claude Desktop authenticates with the API key through the `mcp-remote` bridge (v4).
 - [x] LLM Chat Complete has a `tools` input (native tool calling). v3 uses a classifier instead, for a visible
   decision step; v5's frameworks do their own tool calling.
-- [ ] v5a: AGENT task + `sessionId` memory; where AgentSpan runs appear in Orkes.
-- [ ] v5b / v5c: how Orkes runs an OpenAI Agents SDK / Claude Agent SDK agent, what one execution shows, and how
-  session memory is kept.
+- [x] v5a: a conversation is one long-running execution (human reply tool), so it needs no session id. Agent runs
+  appear on the Orkes Agents page.
+- [x] v5b / v5d: Orkes extracts the model and tools from an OpenAI Agents SDK or LangChain agent and runs the loop
+  itself; each message is one execution with the transcript in the prompt.
 - [ ] Where Orkes Cloud documents encryption at rest for workflow data. Banks will ask where chat PII sits.
 
 ## Devil's-advocate review
@@ -304,7 +338,7 @@ uses search (index lag) and silently returns no history on any error. **Verify**
 | "Each execution stores the full history: duplication." | ≤ 20 messages per execution, a few KB each. Production would store only the turn's delta. |
 | "The provider swap isn't really one change." | `llmProvider` and `model` are both inputs, so the swap is one start-input change. |
 | "Claude Desktop calling a chatbot is chat-in-chat." | True for `ask_wealth_advisor` alone. The strong part is `get_portfolio`: Claude uses the same business workflow as the web bot. Lead with that. |
-| "The SDK's session memory silently forgets." | Noted for v5. Our no-code path reads by ID and reports `restored`, so it never forgets silently. |
+| "Can the agent approve its own trade?" | No. The model only fills in a typed request; who approves is a decision rule in Orkes, and the approval is a Human task a person completes. |
 
 ## Demo script (5 minutes, after v3)
 
@@ -313,7 +347,8 @@ uses search (index lag) and silently returns no history on any error. **Verify**
 3. Reload the page: "Continue?" The bot still remembers, because state lives in Conductor.
 4. Start a new chat with Anthropic as the provider: same workflow, new vendor.
 5. Optional: Claude Desktop calls `POST_portfolio` (API v2 over MCP, v4) and works with the same live numbers;
-   for developers, the same agent in AgentSpan, OpenAI Agents SDK and Claude Agent SDK (v5).
+   for developers, the same agent in the Conductor Agents SDK, OpenAI Agents SDK and LangChain, with a $50,000
+   move approved by the account owner (v5).
 
 ## Sources
 
@@ -324,6 +359,5 @@ uses search (index lag) and silently returns no history on any error. **Verify**
 - [MCP Gateway](https://orkes.io/content/developer-guides/mcp-gateway): workflows as MCP tools, Streamable HTTP, API key / no auth.
 - [Conductor Agents](https://orkes.io/content/devguide/ai/conductor-agents): AGENT task inputs incl. `sessionId`, server flag.
 - [AI & LLM orchestration recipes](https://orkes.io/content/ai-cookbook/ai-llm-recipes): `previousResponseId` limits.
-- `conductor-python` 2.0.0 source: `conductor/ai/agents/runtime/runtime.py` `_get_session_messages`.
 - [Schema validation](https://orkes.io/content/developer-guides/schema-validation): JSON schemas in Orkes, attached to workflows, tasks or (v4) gateway routes.
 - [mcp-remote](https://www.npmjs.com/package/mcp-remote): local bridge that lets Claude Desktop call a remote MCP server with a fixed header.
