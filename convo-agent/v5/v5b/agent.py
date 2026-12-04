@@ -62,6 +62,6 @@ agent = Agent(name=NAME, model=advisor.MODEL, instructions=advisor.PERSONA,
 
 def sessions(rt, **kwargs):
     """Chat sessions for this flavor: one execution per message, transcript in the prompt."""
-    from v5.session import ChatSessions
-    return ChatSessions("v5b", start=lambda prompt: rt.start(agent, prompt).execution_id, respond=None,
+    from v5.session import ChatSessions, start_framework
+    return ChatSessions("v5b", start=lambda prompt: start_framework(rt, agent, prompt), respond=None,
                         mode="per_message", **kwargs)

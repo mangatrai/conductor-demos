@@ -46,7 +46,8 @@ A switch at the top picks the mode, so you can choose per audience:
 - **Plain:** home plus a page per version.
 - **Tour:** the versions as five levels with challenges ("Make it remember", "Get a request approved", ...). Each is
   checked against a real Orkes execution and unlocks the Orkes features it used. Progress is kept per signed-in
-  name (`demo/.progress.json`).
+  name (`demo/.progress.json`). **Reset tour** in the header starts over for the next audience: challenges cleared
+  and a new conversation in every version (past executions stay in Orkes).
 
 For v2 inside the site, add `http://localhost:8700` to the allowed origins of the `wealth-advisor` gateway service
 (the browser calls the gateway directly; see [v2/README.md](v2/README.md)).

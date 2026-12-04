@@ -70,6 +70,7 @@ const Site = (() => {
             <button data-mode="plain" class="rounded-lg px-3 py-1 ${mode() === 'plain' ? 'bg-white text-brand-900' : 'text-brand-100 hover:bg-white/10'}">Plain</button>
             <button data-mode="tour" class="flex items-center gap-1 rounded-lg px-3 py-1 ${mode() === 'tour' ? 'brand-grad text-white' : 'text-brand-100 hover:bg-white/10'}">${icon('map', 'h-4 w-4')}Tour</button>
           </div>
+          ${n && mode() === 'tour' ? `<button data-reset title="Start the tour over" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold text-brand-100 ring-1 ring-white/25 hover:bg-white/10">${icon('refresh', 'h-4 w-4')}<span class="hidden sm:inline">Reset tour</span></button>` : ''}
           ${n ? `<button data-signout title="Sign out" class="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3 hover:bg-white/15">
                    <span class="brand-grad grid h-7 w-7 place-items-center rounded-full text-xs font-bold">${esc(initials(n))}</span>
                    <span class="hidden max-w-[9rem] truncate text-sm font-medium sm:block">${esc(n)}</span></button>`
@@ -84,6 +85,21 @@ const Site = (() => {
     if (out) out.addEventListener('click', () => { if (confirm(`Sign out ${n}?`)) { store.set(NAME_KEY, ''); header(subtitle); document.dispatchEvent(new CustomEvent('site:change')); } });
     const sin = el.querySelector('[data-signin]');
     if (sin) sin.addEventListener('click', () => signIn(subtitle));
+    const rst = el.querySelector('[data-reset]');
+    if (rst) rst.addEventListener('click', resetTour);
+  }
+
+  // Start the tour over for the signed-in name: challenges cleared and every version starts a new conversation
+  // (otherwise the old conversations would complete the challenges again). Executions stay on Orkes.
+  const CONVERSATIONS = ['convo-console-v1', 'convo-console-v3', 'convo-v2'];
+  async function resetTour() {
+    if (!confirm(`Start the tour over for ${name()}?\n\nThis clears every challenge and starts a new conversation in each version.`)) return;
+    try { await api('DELETE', '/api/progress/' + encodeURIComponent(name())); }
+    catch (e) { toast('Could not reset: ' + e.message, 'bad'); return; }
+    CONVERSATIONS.forEach((k) => store.set(k, ''));
+    done = {};
+    refreshProgress.primed = false;
+    location.reload();
   }
 
   function signIn(subtitle) {
@@ -149,5 +165,5 @@ const Site = (() => {
   }
 
   return {api, esc, icon, toast, header, load, refreshProgress, challengeStrip, name, mode,
-          info: () => info, done: () => done, signIn};
+          info: () => info, done: () => done, signIn, resetTour};
 })();
