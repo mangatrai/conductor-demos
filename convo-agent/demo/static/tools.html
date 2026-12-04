@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>A tool for any AI · v4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/site.css">
+</head>
+<body class="min-h-screen bg-ink-50 font-sans text-ink-900 antialiased">
+  <header id="site-header"></header>
+
+  <div class="border-b border-ink-200 bg-white px-4 py-3 md:px-6">
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="/" class="text-sm font-semibold text-ink-500 hover:text-brand-500">← All versions</a>
+      <span class="hidden h-4 w-px bg-ink-200 sm:block"></span>
+      <span class="text-xs font-bold uppercase tracking-wide text-brand-500">Level 4 · v4</span>
+      <h1 class="text-lg font-bold">A tool for any AI</h1>
+    </div>
+    <p class="mt-1 text-sm text-ink-500">The v3 workflows, served by the Orkes API Gateway as MCP tools. Claude Desktop (or any MCP client)
+      calls them; so can this page. Every call is an Orkes execution.</p>
+  </div>
+
+  <main class="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:px-6 lg:grid-cols-[1fr_380px]">
+    <section>
+      <div class="flex items-center gap-2">
+        <h2 class="text-lg font-bold">Tools on the MCP server</h2>
+        <span id="server" class="truncate text-xs text-ink-400"></span>
+      </div>
+      <div id="tools" class="mt-3 space-y-4"><div class="rounded-3xl bg-white p-6 text-ink-500 shadow-sm ring-1 ring-ink-200">Connecting to the MCP server…</div></div>
+    </section>
+    <aside class="space-y-4">
+      <div id="challenges" class="hidden rounded-3xl bg-white p-5 shadow-sm ring-1 ring-ink-200"></div>
+      <div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-ink-200">
+        <h2 class="flex items-center gap-2 text-lg font-bold"><span data-icon="plug" class="text-brand-500"></span>Use it from Claude Desktop</h2>
+        <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm text-ink-600">
+          <li>Claude Desktop → Settings → Developer → Edit Config.</li>
+          <li>Add the server below. Put your gateway URL and key in place of the placeholders.</li>
+          <li>Restart Claude Desktop and ask: <em>"How did Raj Patel's portfolio do this year?"</em></li>
+        </ol>
+        <pre id="config" class="json mt-3 max-h-80 overflow-auto rounded-2xl bg-ink-900 p-4 font-mono text-xs text-ink-100"></pre>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/static/site.js"></script>
+  <script>
+    const {esc, icon, api} = Site;
+    const $ = (id) => document.getElementById(id);
+    const EXAMPLES = {clientName: 'Jane Doe', message: "How did Raj Patel's portfolio do this year?"};
+
+    function field(tool, name, schema, required) {
+      const v = EXAMPLES[name] || '';
+      return `<label class="block text-sm"><span class="font-medium text-ink-700">${esc(name)}${required ? ' <span class="text-bad-500">*</span>' : ''}</span>
+          ${schema.description ? `<span class="block text-xs text-ink-400">${esc(schema.description)}</span>` : ''}
+          <input data-arg="${esc(name)}" value="${esc(v)}" ${required ? 'required' : ''} class="mt-1 w-full rounded-xl border-0 px-3 py-2 ring-1 ring-ink-300 focus:ring-2 focus:ring-brand-400"></label>`;
+    }
+
+    function toolCard(t) {
+      const props = (t.inputSchema && t.inputSchema.properties) || {};
+      const req = new Set((t.inputSchema && t.inputSchema.required) || []);
+      const names = Object.keys(props).sort((a, b) => req.has(b) - req.has(a));
+      return `<form data-tool="${esc(t.name)}" class="fade-in rounded-3xl bg-white p-5 shadow-sm ring-1 ring-ink-200">
+          <div class="flex items-center gap-3">
+            <span class="brand-grad grid h-10 w-10 place-items-center rounded-xl text-white">${icon('bolt')}</span>
+            <div><div class="font-mono font-semibold">${esc(t.name)}</div><div class="text-sm text-ink-500">${esc(t.description || '')}</div></div>
+          </div>
+          <div class="mt-4 grid gap-3 sm:grid-cols-2">${names.map((n) => field(t.name, n, props[n], req.has(n))).join('')}</div>
+          <button class="brand-grad mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white shadow disabled:opacity-50">${icon('play', 'h-4 w-4')}Call over MCP</button>
+          <div data-result class="mt-4 hidden"></div></form>`;
+    }
+
+    function result(res) {
+      const d = res.data;
+      let body;
+      if (d && d.reply) body = `<p class="whitespace-pre-wrap text-ink-800">${esc(d.reply)}</p>`;
+      else if (d && d.found) body = `<p class="text-ink-800"><strong>${esc(d.clientName)}</strong>: ${Number(d.totalValue || 0).toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0})}${d.ytdReturnPct != null ? `, ${d.ytdReturnPct}% this year` : ''} (${d.live ? 'live prices' : 'stored prices'}).</p>`;
+      else body = '';
+      return `<div class="fade-in rounded-2xl ${res.isError ? 'bg-bad-50 ring-bad-100' : 'bg-ok-50 ring-ok-100'} p-4 ring-1">
+          <div class="flex items-center gap-2 text-sm font-semibold ${res.isError ? 'text-bad-700' : 'text-ok-700'}">${icon(res.isError ? 'x' : 'check', 'h-4 w-4')}
+            ${res.isError ? 'The tool returned an error' : 'Tool result'} · ${(res.ms / 1000).toFixed(1)} s
+            ${res.url ? `<a href="${esc(res.url)}" target="_blank" rel="noopener" class="ml-auto text-brand-500 hover:underline">View in Orkes ↗</a>` : ''}</div>
+          ${body ? `<div class="mt-2">${body}</div>` : ''}
+          <details class="mt-2 text-xs"><summary class="cursor-pointer text-ink-500">Raw tool output (what Claude sees)</summary>
+            <pre class="json mt-2 max-h-72 overflow-auto rounded-xl bg-ink-900 p-3 font-mono text-ink-100">${esc(d ? JSON.stringify(d, null, 2) : res.text)}</pre></details></div>`;
+    }
+
+    async function call(form) {
+      const btn = form.querySelector('button'); const out = form.querySelector('[data-result]');
+      const args = {};
+      form.querySelectorAll('[data-arg]').forEach((i) => { if (i.value.trim()) args[i.dataset.arg] = i.value.trim(); });
+      btn.disabled = true; btn.lastChild.textContent = 'Calling…';
+      out.classList.remove('hidden');
+      out.innerHTML = '<div class="rounded-2xl bg-ink-50 p-4 text-sm text-ink-500 ring-1 ring-ink-200">Waiting for the MCP server: the gateway runs the workflow and returns its output…</div>';
+      try { out.innerHTML = result(await api('POST', '/api/v4/call', {tool: form.dataset.tool, args, name: Site.name()})); }
+      catch (e) { out.innerHTML = `<div class="rounded-2xl bg-bad-50 p-4 text-sm text-bad-700 ring-1 ring-bad-100">${esc(e.message)}</div>`; }
+      btn.disabled = false; btn.lastChild.textContent = 'Call over MCP';
+      await Site.refreshProgress();
+      Site.challengeStrip('v4', $('challenges'));
+    }
+
+    document.addEventListener('site:change', async () => { await Site.refreshProgress(); Site.challengeStrip('v4', $('challenges')); });
+    (async () => {
+      Site.header();
+      document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
+      await Site.load();
+      await Site.refreshProgress();
+      Site.challengeStrip('v4', $('challenges'));
+      try { $('config').textContent = JSON.stringify(await api('GET', '/api/v4/claude-desktop'), null, 2); } catch (e) { /* optional */ }
+      try {
+        const r = await api('GET', '/api/v4/tools');
+        $('server').textContent = r.url;
+        $('tools').innerHTML = r.tools.map(toolCard).join('');
+        document.querySelectorAll('form[data-tool]').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); call(f); }));
+      } catch (e) {
+        $('tools').innerHTML = `<div class="rounded-3xl bg-bad-50 p-6 text-bad-700 ring-1 ring-bad-100">Could not reach the MCP server: ${esc(e.message)}</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

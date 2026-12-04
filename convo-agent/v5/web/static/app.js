@@ -3,7 +3,7 @@
 // your name in localStorage, so signing in again with the same name picks up the same conversation.
 
 const $ = (id) => document.getElementById(id);
-const NAME_KEY = 'convo-v5-name';
+const NAME_KEY = 'convo-name';  // shared with the demo site (same origin)
 const FLAVOR_KEY = 'convo-v5-flavor';
 const ADVISORS = [{id: 'priya.nair', name: 'Priya Nair'}, {id: 'daniel.okafor', name: 'Daniel Okafor'}];
 // Starter cards. Each stands on its own, names a client from the demo data, and says what it shows.
@@ -103,7 +103,7 @@ async function api(method, path, body) {
   if (!r.ok) throw new Error(typeof json.detail === 'string' ? json.detail : `Request failed (${r.status})`);
   return json;
 }
-const chatPath = (suffix = '') => '/api/chats/' + encodeURIComponent(name) + suffix + '?flavor=' + encodeURIComponent(flavor);
+const chatPath = (suffix = '') => 'api/chats/' + encodeURIComponent(name) + suffix + '?flavor=' + encodeURIComponent(flavor);
 
 function toast(text, bad = false) {
   const el = document.createElement('div');
@@ -376,7 +376,7 @@ $('actions').addEventListener('click', async (e) => {
   box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   const approve = btn.dataset.decision === 'APPROVE';
   try {
-    await api('POST', '/api/approvals/' + encodeURIComponent(box.dataset.task), {
+    await api('POST', 'api/approvals/' + encodeURIComponent(box.dataset.task), {
       decision: btn.dataset.decision, note: box.querySelector('.note-in').value.trim(),
       user: box.querySelector('.as').value});
     toast(approve ? 'Approved. The assistant is finishing the request.' : 'Declined. The assistant will let them know.');
@@ -441,6 +441,8 @@ $('new-chat').addEventListener('click', async () => {
 });
 
 (async function start() {
+  // Inside the demo site (served under /v5/): offer the way back to the other versions.
+  if (location.pathname.startsWith('/v5')) $('home-link').classList.remove('hidden');
   document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
   $('quick').innerHTML = ADVISORS.map((p) => `<button type="button" data-name="${p.name}" class="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm ring-1 ring-ink-200 hover:bg-brand-50 hover:ring-brand-300">
       <span class="brand-grad grid h-7 w-7 place-items-center rounded-full text-xs font-bold text-white">${initials(p.name)}</span>${p.name}</button>`).join('');
@@ -448,7 +450,7 @@ $('new-chat').addEventListener('click', async () => {
     const b = e.target.closest('[data-name]');
     if (b) { $('name').value = b.dataset.name; $('sign-in-form').requestSubmit(); }
   });
-  try { cfg = await api('GET', '/api/config'); } catch (e) { /* Orkes links just won't show */ }
+  try { cfg = await api('GET', 'api/config'); } catch (e) { /* Orkes links just won't show */ }
   try { flavor = localStorage.getItem(FLAVOR_KEY) || ''; } catch (e) { flavor = ''; }
   if (!cfg.flavors.some((f) => f.id === flavor)) flavor = cfg.defaultFlavor || (cfg.flavors[0] || {}).id || 'v5a';
   renderFlavors();

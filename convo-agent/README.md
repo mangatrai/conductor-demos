@@ -31,6 +31,28 @@ AI prompt, secrets, gateway service) and **Install** (`python -m vN.register`).
 
 Run every command from `convo-agent/`.
 
+### The demo site: every version in one place
+
+```bash
+python -m demo                  # http://localhost:8700/
+```
+
+One page per version, all from one process: v1 and v3 as a console-style chat with a live **What Orkes did** panel
+(every step of the execution as it runs, with timings), the v2 page, the v4 MCP tools (list and call them, plus the
+Claude Desktop setup), and the v5 app. Run each version's install steps first.
+
+A switch at the top picks the mode, so you can choose per audience:
+
+- **Plain:** home plus a page per version.
+- **Tour:** the versions as five levels with challenges ("Make it remember", "Get a request approved", ...). Each is
+  checked against a real Orkes execution and unlocks the Orkes features it used. Progress is kept per signed-in
+  name (`demo/.progress.json`).
+
+For v2 inside the site, add `http://localhost:8700` to the allowed origins of the `wealth-advisor` gateway service
+(the browser calls the gateway directly; see [v2/README.md](v2/README.md)).
+
+Each version also runs on its own:
+
 | Version | Run | Test |
 |---|---|---|
 | v1 | `python -m v1.chat` (terminal) | `python -m v1.smoke` |
@@ -77,6 +99,7 @@ Run every command from `convo-agent/`.
 | Path | What it is |
 |---|---|
 | `common/orkes.py` | The Orkes connection every version uses (reads the repository-root `.env`). |
+| `demo/` | The demo site (`python -m demo`): home, version pages, tour mode. |
 | `vN/` | One version: its workflow JSON and `register.py` (where it has workflows), entry points, smoke test and README. |
 | `../design/PRD.md` | Product requirements for all five versions (repository root). |
 
@@ -86,4 +109,4 @@ Run every command from `convo-agent/`.
   repository-root `.env`. Each version's README lists the roles and permissions its application needs.
 - **An LLM step fails**: the workflow names an LLM integration and model (for example `Orkes-OpenAI` /
   `gpt-6.2-sol`). The integration must exist in your cluster and your application needs Execute access to it.
-- **Port already in use**: v2 and v5 take `--port N`.
+- **Port already in use**: the demo site, v2 and v5 take `--port N`.

@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 v5/.chats.json
 v5/probes/
+demo/.progress.json
