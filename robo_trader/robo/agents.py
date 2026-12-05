@@ -1,0 +1,77 @@
+"""The AI traders: one agent per model, identical prompt and tools.
+
+The system prompt is the Orkes AI Prompt `robo_trader_instructions` (rules plus the
+layout of each check, filled from the check's data). Edit it in the Orkes UI and the
+next check of every fund uses it; no redeploy, no restart.
+
+Tools are plain HTTP calls that Orkes makes to Yahoo Finance, so no worker process is
+needed: the agents run entirely on Orkes.
+"""
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from . import config
+
+
+class Order(BaseModel):
+    side: Literal["buy", "sell"]
+    symbol: str
+    quantity: int
+    reason: str
+
+
+class Decision(BaseModel):
+    orders: List[Order] = Field(default_factory=list)
+    next_check_minutes: int
+    market_view: str
+    notes: str
+    policy: Optional[str] = None
+
+
+def _tools():
+    from conductor.ai.agents.tool import ToolDef
+
+    def http(name, description, path, params, schema):
+        return ToolDef(name=name, description=description, tool_type="http", input_schema=schema,
+                       config={"url": config.YAHOO, "method": "GET", "pathTemplate": path,
+                               "queryParams": params, "headers": config.YAHOO_HEADERS,
+                               "accept": ["application/json"], "contentType": "application/json"})
+
+    return [
+        http("robo_price_history",
+             "Closing prices for up to 10 comma-separated tickers. "
+             "range: 1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y. interval: 5m, 15m, 1h (for 1d/5d), 1d, 1wk.",
+             "/v8/finance/spark", ["symbols", "range", "interval"],
+             {"type": "object", "properties": {
+                 "symbols": {"type": "string"}, "range": {"type": "string"},
+                 "interval": {"type": "string"}}, "required": ["symbols", "range", "interval"]}),
+        http("robo_price_bars",
+             "Open/high/low/close/volume bars for one ticker, with its day range, 52-week range and volume. "
+             "range: 1d, 5d, 1mo, 3mo, 6mo, 1y. interval: 1m, 5m, 15m, 1h (intraday ranges), 1d, 1wk.",
+             "/v8/finance/chart/{symbol}", ["range", "interval"],
+             {"type": "object", "properties": {
+                 "symbol": {"type": "string"}, "range": {"type": "string"},
+                 "interval": {"type": "string"}}, "required": ["symbol", "range", "interval"]}),
+        http("robo_news",
+             "Recent news headlines and matching tickers for any search text. newsCount: number of articles.",
+             "/v1/finance/search?quotesCount=3&listsCount=0&enableFuzzyQuery=false&enableNavLinks=false"
+             "&enableResearchReports=false&enableCulturalAssets=false&enableCb=false",
+             ["q", "newsCount"],
+             {"type": "object", "properties": {
+                 "q": {"type": "string"}, "newsCount": {"type": "integer"}}, "required": ["q"]}),
+    ]
+
+
+def build(fund: dict):
+    from conductor.ai.agents import Agent
+    from conductor.ai.agents.agent import PromptTemplate
+    variables = {k: "${workflow.input.%s}" % k for k in config.PROMPT_VARIABLES}
+    return Agent(name=fund["agent"], model=fund["model"],
+                 instructions=PromptTemplate(config.PROMPT_NAME, variables=variables),
+                 tools=_tools(), output_type=Decision, max_turns=config.AGENT_MAX_TURNS,
+                 timeout_seconds=900)
+
+
+def all_agents() -> list:
+    return [build(f) for f in config.FUNDS]

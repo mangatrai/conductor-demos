@@ -19,3 +19,6 @@ CLAUDE.md
 
 # Local tool caches
 .cc-cache/
+
+# robo_trader probes (scratch experiments)
+robo_trader/probes/

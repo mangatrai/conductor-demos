@@ -7,6 +7,7 @@ workflow definitions, workers and scripts.
 |---|---|
 | [`dispute_demo/`](dispute_demo/) | A card issuer's dispute process. One dispute fans out to one case per charge, and the dispute closes only after its last case. Decision-table triage, automatic retries with an operations queue, merchant and cardholder waits, analyst review with a question-and-answer loop, and charges added to an open dispute. Includes a one-screen web console. Runs on Orkes Conductor and on Conductor OSS 3.34+. |
 | [`audit_file_demo/`](audit_file_demo/) | A software company's audit notification file. A shared-folder watcher starts the process; a reviewer chooses the month to process and enriches the staged file (Human tasks, from a web page or the Orkes Task Inbox); validation sends it back until it passes; the final file lands in an outbox. Local folders only. Runs on Orkes Conductor. |
+| [`robo_trader/`](robo_trader/) | Robo Stock Exchange: two AI models each run a fund at real market prices for months, with the same cash and the same goal in plain words. The model decides when to check the market, what to trade and its own policy, and writes a review of its day after every close. Each fund is one long-running workflow, and each check is an AI agent with HTTP research tools, so there are no workers. A dashboard compares returns against the S&P 500 and NASDAQ, trading behavior and research. Runs on Orkes Conductor with a Neon Postgres database. |
 | [`labs/`](labs/) | Small single-file worker exercises. |
 
 ## Quick start
