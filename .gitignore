@@ -22,3 +22,6 @@ CLAUDE.md
 
 # robo_trader probes (scratch experiments)
 robo_trader/probes/
+
+# robo_trader research notes (paper drafts, local only)
+robo_trader/research/
