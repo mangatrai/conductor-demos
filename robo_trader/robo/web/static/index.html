@@ -443,11 +443,12 @@ function reviewCard(f, r) {
     </div></div>`;
 }
 
-const TOOL = {robo_news: ['news', 'News'], robo_price_history: ['chart', 'Prices'], robo_price_bars: ['bars', 'Bars']};
+const TOOL = {robo_news: ['news', 'News'], robo_ticker_news: ['news', 'Ticker news'], robo_market_news: ['news', 'Web news'],
+              robo_price_history: ['chart', 'Prices'], robo_price_bars: ['bars', 'Bars']};
 function activity() {
   const {sessions, trades, funds} = S.d;
   const list = sessions.filter((s) => S.feed === 'all' || s.fund_id === S.feed);
-  const chips = [['all', 'Both traders']].concat(funds.map((f) => [f.id, f.label]));
+  const chips = [['all', funds.length === 2 ? 'Both traders' : 'All traders']].concat(funds.map((f) => [f.id, f.label]));
   const head = `<div class="mb-4 flex flex-wrap gap-2">${chips.map(([k, l]) => `<button data-feed="${esc(k)}" class="rounded-full px-3 py-1 text-sm font-semibold ${S.feed === k ? 'bg-brand-500 text-white' : 'bg-ink-100 text-ink-700 hover:bg-ink-200'}">${esc(l)}</button>`).join('')}</div>`;
   if (!list.length) return head + '<p class="text-ink-500">No checks yet. Each trader decides when to look at the market; its checks show up here as they happen.</p>';
   return head + `<ol class="space-y-3">${list.map((s) => {
@@ -518,7 +519,8 @@ function behavior() {
     ['Cash right now', (f) => (f.cash / f.total * 100).toFixed(1) + '%'],
     ['Positions right now', (f) => f.holdings.length],
     ['Research', null],
-    ['News searches', (f) => toolCount(f, 'robo_news')],
+    ['Ticker news lookups', (f) => toolCount(f, 'robo_ticker_news') + toolCount(f, 'robo_news')],
+    ['Web news searches', (f) => toolCount(f, 'robo_market_news')],
     ['Price history lookups', (f) => toolCount(f, 'robo_price_history')],
     ['Price bar lookups', (f) => toolCount(f, 'robo_price_bars')],
     ['Tool calls per check', (f) => v(f, 'avg_tool_calls') === null ? '—' : v(f, 'avg_tool_calls').toFixed(1)],

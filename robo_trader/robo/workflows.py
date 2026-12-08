@@ -40,7 +40,7 @@ def trading_session() -> dict:
         return {symbols: U.keys(s).join(",")};
     })()""", positions=rows + "[1].rows}")
     market = {"name": "market", "taskReferenceName": "market", "type": "FORK_JOIN", "forkTasks": [
-        [http_get("indexes", f"{Y}/v8/finance/spark?symbols=%5EGSPC,%5EIXIC,%5EDJI,%5ERUT,%5EVIX&range=1d&interval=15m", optional=True)],
+        [http_get("indexes", f"{Y}/v8/finance/spark?symbols=%5EGSPC,%5EIXIC,%5EDJI,%5ERUT,%5EVIX&range=1d&interval=1m", optional=True)],
         [http_get("holdings", f"{Y}/v8/finance/spark?symbols=${{plan.output.result.symbols}}&range=3mo&interval=1d", optional=True)],
         [screener("gainers", "day_gainers", 6)],
         [screener("losers", "day_losers", 6)],
@@ -49,7 +49,7 @@ def trading_session() -> dict:
     ]}
     join = {"name": "market_join", "taskReferenceName": "market_join", "type": "JOIN",
             "joinOn": ["indexes", "holdings", "gainers", "losers", "actives", "trending"]}
-    screen = inline("screen", ["util", "screen"],
+    screen = inline("screen", ["util", "market", "screen"],
                     indexes="${indexes.output.response.body}", holdings="${holdings.output.response.body}",
                     positions=rows + "[1].rows}", gainers="${gainers.output.response.body}",
                     losers="${losers.output.response.body}", actives="${actives.output.response.body}",
@@ -155,7 +155,7 @@ def daily_review() -> dict:
                "instructions": config.REVIEW_PROMPT_NAME,
                "promptVariables": {k: "${facts.output.result.%s}" % k for k in config.REVIEW_VARIABLES},
                "messages": [{"role": "user", "message": "${facts.output.result.prompt}"}],
-               "maxTokens": 4096}}
+               "maxTokens": 8192}}
     parse = inline("parse", ["util", "review_save"], llm="${llm.output}", fund_id=fid, day=day,
                    execution_id="${workflow.workflowId}")
     save_review = sql("save_review", "${parse.output.result.queries}")
@@ -169,11 +169,10 @@ def daily_review() -> dict:
 
 
 def new_run() -> dict:
-    idx = http_get("indexes", f"{Y}/v8/finance/spark?symbols=%5EGSPC,%5EIXIC&range=1d&interval=1d")
     make = inline("make", ["util", "market", "new_run"],
                   goal="${workflow.input.goal}", starting_cash="${workflow.input.starting_cash}",
                   ends_at="${workflow.input.ends_at}", funds="${workflow.input.funds}",
-                  indexes="${indexes.output.response.body}", fund_workflow=config.WF_FUND,
+                  fund_workflow=config.WF_FUND,
                   test_wait_seconds="${workflow.input.test_wait_seconds}",
                   allow_closed="${workflow.input.allow_closed}")
     save = sql("save", "${make.output.result.queries}")
@@ -184,7 +183,7 @@ def new_run() -> dict:
     join = {"name": "start_funds_join", "taskReferenceName": "start_funds_join", "type": "JOIN"}
     return _wf(config.WF_NEW_RUN,
                "Start a new run: the same cash and goal for each AI trader, one fund per model.",
-               [idx, make, save, fork, join],
+               [make, save, fork, join],
                inputParameters=["goal", "starting_cash", "ends_at", "funds", "test_wait_seconds", "allow_closed"],
                inputTemplate={"goal": "Beat the S&P 500.", "starting_cash": 100000, "ends_at": "",
                               "funds": config.FUNDS, "test_wait_seconds": 0, "allow_closed": False},

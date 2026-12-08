@@ -85,6 +85,13 @@
        JSON.stringify({ orders: orders, policy: d.policy, error: d.error })]);
   add("INSERT INTO snapshots (fund_id, cash, holdings_value, total_value, spx, ndx) VALUES ($1,$2,$3,$4,$5,$6)",
       [fid, cash, hv, U.round(cash + hv, 2), scr.spx || null, scr.ndx || null]);
+  // The run's benchmark starts at its first check (when the funds can first trade), not at the
+  // previous close: the first check of any fund sets it, later ones leave it.
+  if ((open || allowClosed) && scr.spx && scr.ndx) {
+    add("UPDATE runs SET benchmark_start = $2::jsonb WHERE id = (SELECT run_id FROM funds WHERE id = $1) " +
+        "AND (benchmark_start IS NULL OR benchmark_start = '{}'::jsonb)",
+        [fid, JSON.stringify({ "^GSPC": scr.spx, "^IXIC": scr.ndx })]);
+  }
 
   var filled = trades.filter(function (t) { return t.status === "filled"; }).length;
   return { queries: Q, trades: trades, cash: cash, holdings_value: hv, total_value: U.round(cash + hv, 2),

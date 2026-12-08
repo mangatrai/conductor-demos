@@ -61,12 +61,13 @@
   var filled = tr.filter(function (t) { return t.status === "filled"; });
 
   // Text for the review prompt.
-  var ends = Date.parse(fund.ends_at), starts = Date.parse(fund.starts_at), now = Date.now();
-  var elapsed = Math.max(0, Math.round((now - starts) / 86400000)), length = Math.round((ends - starts) / 86400000);
+  var ends = Date.parse(fund.ends_at), starts = Date.parse(fund.starts_at);
+  var ses = MKT.session(Date.parse(day + "T17:00:00Z")), dayClose = ses ? ses.close : Date.parse(day + "T21:00:00Z");
+  var tdNo = MKT.tradingDays(starts, dayClose), tdAll = MKT.tradingDays(starts, ends);
   var f = [
     "Goal from the fund's owner: \"" + fund.goal + "\"",
-    "Started with " + U.money(start) + ". Day " + elapsed + " of " + length + " (ends " +
-      MKT.fmt(ends).replace(/ \d\d:\d\d ET$/, "") + ").",
+    "Started with " + U.money(start) + ". Trading day " + tdNo + " of " + tdAll + " (" + (tdAll - tdNo) +
+      " trading days left; the run ends " + MKT.fmt(ends).replace(/ \d\d:\d\d ET$/, "") + ").",
     "Value at the close: " + U.money(total) + " (cash " + U.money(cash) + ", holdings " + U.money(hv) + ").",
     "Since the start: fund " + U.pct(chg(total, start)) + ", S&P 500 " + U.pct(chg(spx.close, bench["^GSPC"])) +
       ", NASDAQ " + U.pct(chg(ndx.close, bench["^IXIC"])) + "."

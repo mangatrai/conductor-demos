@@ -29,6 +29,10 @@ NEON_SECRET = "robo_neon_url"
 YAHOO = "https://query1.finance.yahoo.com"
 YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
+# Free-text news search for the agents (robo_market_news). The API key is the Orkes secret below.
+TAVILY_SEARCH = "https://api.tavily.com/search"
+TAVILY_SECRET = "TAVILY_API_KEY"
+
 # Workflow names
 WF_NEW_RUN = "robo_new_run"
 WF_FUND = "robo_fund"
@@ -41,6 +45,12 @@ FUNDS = [
      "model": "Orkes-Anthropic/claude-opus-5-5", "agent": "robo_trader_claude"},
     {"key": "openai", "label": "GPT-6.2 Sol",
      "model": "Orkes-OpenAI/gpt-6.2-sol", "agent": "robo_trader_openai"},
+    # Open-weight models on AWS Bedrock, through an OpenAI-type Orkes integration
+    # (base URL https://bedrock-runtime.<region>.amazonaws.com/openai/v1, Bedrock API key).
+    {"key": "kimi", "label": "Kimi K3.1 Pro",
+     "model": "aws_bedrock_openai/global.moonshotai.kimi-k3.1", "agent": "robo_trader_kimi"},
+    {"key": "ergo", "label": "Amazon Ergo",
+     "model": "aws_bedrock_openai/global.amazon.ergo-1.0", "agent": "robo_trader_ergo"},
 ]
 
 # Central prompt (Orkes AI Prompt): the rules plus the layout of each check.

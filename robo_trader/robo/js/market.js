@@ -53,14 +53,16 @@ var MKT = (function () {
     var s = session(ms);
     return !!s && ms >= s.open && ms < s.close;
   }
+  // No check in the first 15 minutes after the open (9:30): the first check of a day is at 9:45 ET.
+  var FIRST_CHECK_MS = 15 * 60000;
   // First moment >= ms when a check may run: inside regular hours, at least
-  // 1 minute after the open and 2 minutes before the close.
+  // 15 minutes after the open and 2 minutes before the close.
   function nextCheckTime(ms) {
     var t = ms;
     for (var i = 0; i < 15; i++) {
       var s = session(t);
       if (s) {
-        if (t < s.open + 60000) return s.open + 60000;
+        if (t < s.open + FIRST_CHECK_MS) return s.open + FIRST_CHECK_MS;
         if (t < s.close - 120000) return t;
       }
       var p = et(t);
@@ -83,6 +85,8 @@ var MKT = (function () {
     }
     return out;
   }
+  // Trading days whose close is in (from, to].
+  function tradingDays(from, to) { return to > from ? closesBetween(from, to).length : 0; }
   function fmt(ms) {
     var p = et(ms);
     var days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -90,5 +94,6 @@ var MKT = (function () {
     return days[p.dow] + " " + months[p.m] + " " + p.d + ", " + p.y + " " + pad(p.hh) + ":" + pad(p.mm) + " ET";
   }
   return { offset: offset, et: et, session: session, isOpen: isOpen,
-           nextCheckTime: nextCheckTime, closesBetween: closesBetween, fmt: fmt };
+           nextCheckTime: nextCheckTime, closesBetween: closesBetween, tradingDays: tradingDays,
+           fmt: fmt };
 })();

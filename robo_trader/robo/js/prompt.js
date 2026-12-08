@@ -29,13 +29,21 @@
 
   // fund
   var ends = Date.parse(fund.ends_at), days = Math.max(0, Math.ceil((ends - now) / 86400000));
+  var tdLeft = MKT.tradingDays(now, ends), tdDone = MKT.tradingDays(Date.parse(fund.starts_at), now);
   var f = [];
   f.push("Goal from the fund's owner: \"" + fund.goal + "\"");
-  f.push("Started " + day(Date.parse(fund.starts_at)) + " with " + U.money(start) + ". Ends " + day(ends) +
-         " (" + days + " calendar days left).");
+  f.push("Started " + day(Date.parse(fund.starts_at)) + " with " + U.money(start) + ". Ends " + day(ends) + ".");
+  f.push("Time left: " + tdLeft + " trading days" + (s && now < s.close ? " (including today)" : "") + ", " +
+         days + " calendar days. Trading days completed so far: " + tdDone + ".");
   f.push("Cash: " + U.money(cash) + " | Holdings: " + U.money(hv) + " | Total value: " + U.money(total) +
          " | Return since start: " + U.pct(since(total, start)));
-  f.push("Since the start: S&P 500 " + U.pct(since(scr.spx, bench["^GSPC"])) + ", NASDAQ " + U.pct(since(scr.ndx, bench["^IXIC"])) + ".");
+  if (U.num(bench["^GSPC"])) {
+    f.push("Since the start: S&P 500 " + U.pct(since(scr.spx, bench["^GSPC"])) + ", NASDAQ " + U.pct(since(scr.ndx, bench["^IXIC"])) + ".");
+  } else {
+    // The first check of the run: the indexes are measured from here, when the fund can first trade.
+    f.push("This is the start: the S&P 500 (" + (scr.spx ? U.round(scr.spx, 2) : "n/a") + ") and NASDAQ (" +
+           (scr.ndx ? U.round(scr.ndx, 2) : "n/a") + ") are measured from their levels at this check.");
+  }
 
   // fund value at recent closes (written by the end-of-day step)
   var hist = U.rows($.db, 5).map(function (h) {

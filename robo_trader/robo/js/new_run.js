@@ -1,6 +1,6 @@
 // Create a run: ids, SQL rows for the run and its funds, and one fund workflow per model.
 // Inputs: goal, starting_cash, ends_at (optional ISO; default 6 months), funds (list),
-//         indexes (spark), fund_workflow, test_wait_seconds, allow_closed
+//         fund_workflow, test_wait_seconds, allow_closed
 (function () {
   var now = Date.now(), p = MKT.et(now);
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -8,13 +8,11 @@
   var cash = U.round(U.num($.starting_cash) || 100000, 2);
   var ends = $.ends_at ? Date.parse($.ends_at) : null;
   if (!ends || isNaN(ends)) { var e = new Date(now); e.setUTCMonth(e.getUTCMonth() + 6); ends = e.getTime(); }
-  var bench = {};
-  ["^GSPC", "^IXIC"].forEach(function (s) {
-    var c = U.closes(($.indexes || {})[s]); if (c.length) bench[s] = c[c.length - 1];
-  });
+  // benchmark_start stays empty here: the run's first check sets it (book.js), so the funds and
+  // the indexes start at the same moment.
   var goal = String($.goal || "Beat the S&P 500.").trim();
-  var Q = [{ query: "INSERT INTO runs (id, goal, starting_cash, starts_at, ends_at, benchmark_start) VALUES ($1,$2,$3,$4,$5,$6::jsonb)",
-             params: [runId, goal, cash, new Date(now).toISOString(), new Date(ends).toISOString(), JSON.stringify(bench)] }];
+  var Q = [{ query: "INSERT INTO runs (id, goal, starting_cash, starts_at, ends_at, benchmark_start) VALUES ($1,$2,$3,$4,$5,NULL)",
+             params: [runId, goal, cash, new Date(now).toISOString(), new Date(ends).toISOString()] }];
   var tasks = [], inputs = {}, funds = [];
   U.arr($.funds).forEach(function (f) {
     var fid = runId + "-" + f.key;

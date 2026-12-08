@@ -1,14 +1,14 @@
 # Robo Stock Exchange
 
-AI traders run their own funds at real market prices for months. Each run gives two models the same cash and the
-same goal, written in plain words, for example "Beat the S&P 500" or "Grow 15% in 6 months". From there the model
+AI traders run their own funds at real market prices for months. Each run gives several models the same cash and
+the same goal, written in plain words, for example "Beat the S&P 500" or "Grow 15% in 6 months". From there the model
 decides everything:
 
 - how often it checks the market and when it trades
 - what it buys and sells, and how much
 - its own trading policy, which it writes and rewrites itself
 
-A dashboard compares the two side by side:
+A dashboard compares them side by side:
 - how each fund does against the S&P 500 and NASDAQ
 - how often each model checks and trades
 - how it researches, using price history, price bars and news
@@ -16,14 +16,18 @@ A dashboard compares the two side by side:
 
 Everything runs on **Orkes Conductor**, with no workers to keep running. Each fund is one long-running workflow that
 sleeps between checks and survives restarts and deploys. Each check is an AI agent whose research tools are plain
-HTTP calls to Yahoo Finance. Prices come from Yahoo Finance, and the funds' books live in a Postgres database (Neon).
+HTTP calls to Yahoo Finance (prices, ticker news) and Tavily (news search). Prices come from Yahoo Finance, and the funds' books live in a Postgres database (Neon).
 
 | Model | Orkes AI integration |
 |---|---|
 | Claude Opus 5.5 | `Orkes-Anthropic/claude-opus-5-5` |
 | GPT-6.2 Sol | `Orkes-OpenAI/gpt-6.2-sol` |
+| Kimi K3.1 Pro (open weights) | `aws_bedrock_openai/global.moonshotai.kimi-k3.1` |
+| Amazon Ergo | `aws_bedrock_openai/global.amazon.ergo-1.0` |
 
-The models are set in `robo/config.py` (`FUNDS`). Add a third entry to run three funds.
+The models are set in `robo/config.py` (`FUNDS`); add or remove entries to change the line-up. Kimi and Ergo run on
+AWS Bedrock through an OpenAI-type Orkes AI integration (`aws_bedrock_openai`) whose base URL is
+`https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, with a Bedrock API key.
 
 ## How it works
 
@@ -43,8 +47,9 @@ robo_new_run            the same cash and goal for every model; starts one fund 
    trades, and its value at the last 10 market closes.
 2. Build a market screen from Yahoo Finance: the major indexes and the VIX, each holding with its trend signals,
    the day's top gainers, losers and most active tickers, and trending tickers.
-3. Run the agent for this fund's model. It can research with three tools (`robo_price_history`, `robo_price_bars`,
-   `robo_news`) for up to 20 turns. It answers with JSON: orders, when to check next, its view of the market, notes to
+3. Run the agent for this fund's model. It can research with four tools for up to 20 turns: `robo_price_history`,
+   `robo_price_bars`, `robo_ticker_news` (Yahoo Finance headlines for one ticker or company) and `robo_market_news`
+   (a Tavily news search for free-text questions such as "why are chip stocks falling today"). It answers with JSON: orders, when to check next, its view of the market, notes to
    itself, and its policy.
 4. Fill the orders at the live price. These rules apply:
    - whole shares only, no commissions
@@ -78,12 +83,13 @@ Market hours, NYSE holidays and early closes are built in (`robo/js/market.js`, 
 
 Prerequisites:
 - Python 3.10+
-- An Orkes Conductor cluster with the two AI integrations above
+- An Orkes Conductor cluster with the AI integrations above
+- A [Tavily](https://tavily.com) API key for the news search tool
 - An application key that can do the following:
   - register and run workflows
   - create AI prompts
-  - use the two models
-  - read the secret `robo_neon_url`
+  - use the models in `FUNDS`
+  - read the secrets `robo_neon_url` and `TAVILY_API_KEY`
 - A Postgres database on [Neon](https://neon.tech). Orkes reaches it through Neon's HTTPS SQL endpoint, so no
   database driver or worker is involved.
 
@@ -94,15 +100,17 @@ cp .env.example .env            # at the repository root
 
 1. **`.env`** (repository root): `CONDUCTOR_SERVER_URL`, `CONDUCTOR_AUTH_KEY`, `CONDUCTOR_AUTH_SECRET`, and
    `ROBO_NEON_URL`, which is the Neon connection string (Neon console → Connect).
-2. **Orkes secret:** in the Orkes UI, under Secrets, create `robo_neon_url` with the same connection string, and
-   give the application read access to it.
+2. **Orkes secrets:** in the Orkes UI, under Secrets, create `robo_neon_url` with the same connection string and
+   `TAVILY_API_KEY` with your Tavily key, and give the application read access to both.
 3. **Tables and Orkes definitions** (from `robo_trader/`):
    ```bash
    python -m robo.admin schema     # creates the tables (safe to re-run)
-   python -m robo.register         # workflows, the two AI prompts (only if missing) and the two agents
+   python -m robo.register         # workflows, the two AI prompts (only if missing) and one agent per fund
    ```
 4. **Prompt models:** in the Orkes UI, under AI Prompts, associate both `robo_trader_instructions` and
-   `robo_trader_daily_review` with `Orkes-Anthropic:claude-opus-5-5` and `Orkes-OpenAI:gpt-6.2-sol`.
+   `robo_trader_daily_review` with every model in `FUNDS`: `Orkes-Anthropic:claude-opus-5-5`,
+   `Orkes-OpenAI:gpt-6.2-sol`, `aws_bedrock_openai:global.moonshotai.kimi-k3.1` and
+   `aws_bedrock_openai:global.amazon.ergo-1.0`.
 5. **Check:** `python -m robo.check` confirms each step. It only reads, so it's safe to run at any time.
 
 After step 3, the prompts belong to the Orkes UI. `register` never overwrites them, so edits made in the UI stay.
@@ -121,13 +129,16 @@ line:
 python -m robo.new_run --goal "Beat the S&P 500." --cash 100000 --ends 2027-06-04
 ```
 
-Both funds check the market for the first time at the next open (09:31 ET), then whenever their models decide.
+Every fund checks the market for the first time at 09:45 ET on the next trading day, then whenever its model decides.
+No check runs in the first 15 minutes after the 09:30 open, so each day's first check already sees the open, the gap
+from the previous close and the opening range. The S&P 500 and NASDAQ are measured from their levels at the run's
+first check, the moment the funds can first trade, not from the previous close.
 The dashboard only reads and controls the run, so you can close it at any time and the funds keep trading.
 
 | On the dashboard | What it shows |
 |---|---|
 | Fund cards | Value, return, the gap to each index, the day's result, cash, positions, checks per day, trades, the next check. **Pause**, **Resume** and **Stop** act on the fund's workflow in Orkes. |
-| Return since the start | Both funds against the S&P 500 and NASDAQ. Market hours only, so nights and weekends take no space. |
+| Return since the start | Every fund against the S&P 500 and NASDAQ. Market hours only, so nights and weekends take no space. |
 | Daily | One row per trading day: each model's numbers, goal status and its own review, with trades valued at the close. |
 | Activity | Every check: the tools it used and what it looked up, its view, orders with reasons, rejected orders, its notes. Links to each agent run in Orkes. |
 | Holdings | Shares, average cost, live price, the day's change, weight, unrealized profit or loss. |

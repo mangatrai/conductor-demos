@@ -22,7 +22,7 @@ UI = orkes.URL.removesuffix("/api")
 app = FastAPI(title="Robo Stock Exchange")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
-COLORS = {"claude": "#6c37bd", "openai": "#0c80ad"}
+COLORS = {"claude": "#6c37bd", "openai": "#0c80ad", "kimi": "#14855a", "ergo": "#3b4a6b"}
 
 
 def iso(col: str) -> str:
@@ -259,8 +259,11 @@ def _tool_detail(task: dict) -> dict:
     u = urlparse(uri)
     qs = {k: v[0] for k, v in parse_qs(u.query).items()}
     name = task.get("taskDefName") or "tool"
-    if name == "robo_news":
+    if name in ("robo_news", "robo_ticker_news"):
         detail = qs.get("q", "")
+    elif name == "robo_market_news":
+        body = ((task.get("inputData") or {}).get("http_request") or {}).get("body") or {}
+        detail = f"{body.get('query', '')} ({body.get('time_range', '')})" if isinstance(body, dict) else ""
     elif name == "robo_price_bars":
         detail = f"{unquote(u.path.rsplit('/', 1)[-1])} {qs.get('range', '')} {qs.get('interval', '')}"
     else:

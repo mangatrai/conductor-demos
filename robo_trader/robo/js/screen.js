@@ -1,21 +1,37 @@
 // Market screen: a compact, trader-style summary of the market and the fund's holdings.
-// Inputs: indexes (spark 1d/15m), holdings (spark 3mo/1d, holdings + SPY), positions (rows),
+// Inputs: indexes (spark 1d/1m), holdings (spark 3mo/1d, holdings + SPY), positions (rows),
 //         gainers / losers / actives (screener bodies), trending (body)
 (function () {
   var NAMES = { "^GSPC": "S&P 500", "^IXIC": "NASDAQ", "^DJI": "Dow Jones", "^RUT": "Russell 2000", "^VIX": "VIX (volatility)" };
   var lines = [], prices = {}, now = Date.now();
 
-  // --- Indexes
+  // --- Indexes (1-minute bars of the latest session): now, previous close, open and gap,
+  // the opening range (first 15 minutes) and the day's range so far.
   var idx = $.indexes || {}, levels = {};
   lines.push("### Indexes");
+  function rng(v) { return U.round(Math.min.apply(null, v), 2) + " to " + U.round(Math.max.apply(null, v), 2); }
   ["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"].forEach(function (s) {
-    var se = idx[s]; var c = U.closes(se);
-    if (!c.length) return;
-    var last = c[c.length - 1], prev = U.num(se.chartPreviousClose);
+    var se = idx[s]; if (!se) return;
+    var ts = U.arr(se.timestamp), cl = U.arr(se.close), pts = [];
+    for (var i = 0; i < ts.length; i++) {
+      var v = U.num(cl[i]), t = U.num(ts[i]);
+      if (v !== null && t !== null) pts.push({ t: t * 1000, v: v });
+    }
+    if (!pts.length) return;
+    var last = pts[pts.length - 1].v, prev = U.num(se.chartPreviousClose);
     levels[s] = last;
-    var hi = Math.max.apply(null, c), lo = Math.min.apply(null, c);
-    lines.push("- " + NAMES[s] + ": " + U.round(last, 2) + " (" + U.pct(prev ? (last / prev - 1) * 100 : null) +
-               " today, intraday range " + U.round(lo, 2) + " to " + U.round(hi, 2) + ")");
+    var ses = MKT.session(pts[pts.length - 1].t);
+    var reg = ses ? pts.filter(function (p) { return p.t >= ses.open && p.t < ses.close; }) : pts;   // VIX also trades before the open
+    if (!reg.length) reg = pts;
+    var day = reg.map(function (p) { return p.v; });
+    var first = reg.filter(function (p) { return !ses || p.t < ses.open + 15 * 60000; }).map(function (p) { return p.v; });
+    var open = day[0];
+    var line = "- " + NAMES[s] + ": " + U.round(last, 2) + " (" + U.pct(prev ? (last / prev - 1) * 100 : null) + " today)" +
+               " | previous close " + (prev ? U.round(prev, 2) : "n/a") +
+               ", opened " + U.round(open, 2) + " (gap " + U.pct(prev ? (open / prev - 1) * 100 : null) + ")";
+    if (first.length) line += " | first 15 min " + rng(first);
+    if (first.length < day.length) line += " | day range " + rng(day);   // past the first 15 minutes
+    lines.push(line);
   });
 
   // --- Holdings with signals

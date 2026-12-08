@@ -4,7 +4,8 @@ The system prompt is the Orkes AI Prompt `robo_trader_instructions` (rules plus 
 layout of each check, filled from the check's data). Edit it in the Orkes UI and the
 next check of every fund uses it; no redeploy, no restart.
 
-Tools are plain HTTP calls that Orkes makes to Yahoo Finance, so no worker process is
+Tools are plain HTTP calls that Orkes makes to Yahoo Finance (prices, ticker news) and Tavily
+(free-text news search, key from the Orkes secret TAVILY_API_KEY), so no worker process is
 needed: the agents run entirely on Orkes.
 """
 from typing import List, Literal, Optional
@@ -53,13 +54,30 @@ def _tools():
              {"type": "object", "properties": {
                  "symbol": {"type": "string"}, "range": {"type": "string"},
                  "interval": {"type": "string"}}, "required": ["symbol", "range", "interval"]}),
-        http("robo_news",
-             "Recent news headlines and matching tickers for any search text. newsCount: number of articles.",
+        http("robo_ticker_news",
+             "Yahoo Finance news headlines for ONE ticker symbol or company name, e.g. q=\"NVDA\" or q=\"Nvidia\". "
+             "It matches tickers and names only, not sentences: a query like \"why is the market down\" "
+             "returns nothing (use robo_market_news for that). newsCount: number of articles.",
              "/v1/finance/search?quotesCount=3&listsCount=0&enableFuzzyQuery=false&enableNavLinks=false"
              "&enableResearchReports=false&enableCulturalAssets=false&enableCb=false",
              ["q", "newsCount"],
              {"type": "object", "properties": {
                  "q": {"type": "string"}, "newsCount": {"type": "integer"}}, "required": ["q"]}),
+        ToolDef(name="robo_market_news", tool_type="http",
+                description=(
+                    "Web news search (Tavily) for a free-text question about the market, a sector, the economy "
+                    "or an event, e.g. \"why are semiconductor stocks falling today\". Returns up to 5 recent "
+                    "articles with a short excerpt each. Use it for questions a ticker lookup can't answer; "
+                    "for news on one company use robo_ticker_news. topic is always \"news\"; time_range is "
+                    "\"day\" (last 24 hours) or \"week\"."),
+                input_schema={"type": "object", "properties": {
+                    "query": {"type": "string", "description": "The question, in plain words."},
+                    "topic": {"type": "string", "enum": ["news"]},
+                    "time_range": {"type": "string", "enum": ["day", "week"]}},
+                    "required": ["query", "topic", "time_range"]},
+                config={"url": config.TAVILY_SEARCH, "method": "POST",
+                        "headers": {"Authorization": "Bearer #{%s}" % config.TAVILY_SECRET},
+                        "accept": ["application/json"], "contentType": "application/json"}),
     ]
 
 
