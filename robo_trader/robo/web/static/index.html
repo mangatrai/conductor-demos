@@ -51,6 +51,7 @@
         <span class="hidden text-xs text-brand-200 sm:block">AI traders at real market prices, running for months on Orkes Conductor</span></span>
     </div>
     <div class="ml-auto flex items-center gap-2">
+      <button id="refresh-btn" title="Load the latest fund data now" class="flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20 disabled:opacity-60"><span data-icon="refresh" data-cls="h-4 w-4"></span><span>Refresh</span></button>
       <select id="run-select" aria-label="Run" class="max-w-[14rem] rounded-lg border-0 bg-white/10 py-1.5 pl-3 pr-8 text-sm font-semibold text-white ring-1 ring-white/20 focus:ring-2 focus:ring-aqua-400"></select>
       <button id="new-run" class="flex items-center gap-1.5 rounded-lg brand-grad px-3 py-1.5 text-sm font-semibold text-white shadow hover:opacity-95"><span data-icon="plus" data-cls="h-4 w-4"></span>New run</button>
     </div>
@@ -107,6 +108,7 @@ const PATHS = {
   down: 'M2.3 6 9 12.8l4.3-4.3a12 12 0 0 1 5.5 5.8l2.7 1.2m0 0-5.9 2.2m5.9-2.2-2.3-5.9',
   flat: 'M3 12h18',
   clock: 'M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  refresh: 'M16 9h5V4m-.4 5A9 9 0 1 0 21 12',
   doc: 'M19.5 14.3v-2.6a3.4 3.4 0 0 0-3.4-3.4h-1.5a1.1 1.1 0 0 1-1.1-1.1V5.6a3.4 3.4 0 0 0-3.4-3.4H8.3m2.2 0H5.6c-.6 0-1.1.5-1.1 1.1v17.2c0 .6.5 1.1 1.1 1.1h12.8c.6 0 1.1-.5 1.1-1.1V11.3a9 9 0 0 0-9-9Z',
 };
 const icon = (n, cls = 'h-5 w-5') => `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${PATHS[n] || ''}"/></svg>`;
@@ -168,8 +170,7 @@ async function refresh(fresh) {
 // ------------------------------------------------------------------------------------------ render
 function render() {
   renderRunBar(); renderFunds(); renderChart(); renderTabs();
-  document.getElementById('footer').innerHTML = `Updated ${esc(fmtTime(new Date().toISOString()))} · prices refresh every 30 seconds, fund data after each check · prices from Yahoo Finance · <button id="refresh-now" class="underline hover:text-ink-600">Refresh now</button>`;
-  document.getElementById('refresh-now').onclick = () => refresh(true);
+  document.getElementById('footer').textContent = `Updated ${fmtTime(new Date().toISOString())} · prices refresh every 30 seconds, fund data after each check · prices from Yahoo Finance`;
 }
 function renderEmpty() {
   document.getElementById('run-bar').innerHTML = `<div class="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-ink-200">
@@ -730,6 +731,10 @@ document.addEventListener('click', async (ev) => {
     try { await api('POST', `/api/fund/${encodeURIComponent(f.id)}/${act}`); toast(`${f.label}: ${{pause: 'paused', resume: 'resumed', stop: 'stopped'}[act]}`); await refresh(); }
     catch (e) { toast(e.message, 'bad'); b.disabled = false; }
   }
+});
+document.getElementById('refresh-btn').addEventListener('click', async (ev) => {
+  const b = ev.currentTarget; b.disabled = true;
+  try { await refresh(true); toast('Up to date'); } finally { b.disabled = false; }
 });
 document.getElementById('run-select').addEventListener('change', (e) => { S.runId = e.target.value; store.set('robo-run', S.runId); S.open.clear(); refresh(); });
 
