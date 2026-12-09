@@ -43,20 +43,31 @@ robo_new_run            the same cash and goal for every model; starts one fund 
 ```
 
 **One check (`robo_trading_session`)**
-1. Load the fund from Neon: cash, positions, the model's policy, its notes from the last 3 checks, its last 12
-   trades, and its value at the last 10 market closes.
-2. Build a market screen from Yahoo Finance: the major indexes and the VIX, each holding with its trend signals,
-   the day's top gainers, losers and most active tickers, and trending tickers.
+1. Load the fund from Neon: cash, positions with the plan the model gave for each, the model's policy, its notes
+   from the last 3 checks, its watchlist, the notes from its last 5 daily reviews, its last 12 trades, and its
+   value at the last 10 market closes.
+2. Build a market screen from Yahoo Finance: the major indexes and the VIX, each holding with its plan, the
+   watchlist, the day's top gainers, losers and most active tickers, and trending tickers. Every holding, every
+   watchlist ticker (up to 15) and SPY also get a technical readout, computed in the workflow from two Yahoo chart
+   calls per ticker made in parallel (a dynamic fork): RSI(14) daily and 1-hour (Wilder), SMA 20/50/200, EMA 9/21,
+   MACD (12,26,9), the session VWAP, ATR(14), Bollinger Bands (20,2), volume against the 30-day average and against
+   the usual volume by that time of day, the nearest swing support and resistance, Fibonacci levels of the 3-month
+   move, and RSI/MACD divergences. Daily indicators use completed daily closes.
 3. Run the agent for this fund's model. It can research with four tools for up to 20 turns: `robo_price_history`,
    `robo_price_bars`, `robo_ticker_news` (Yahoo Finance headlines for one ticker or company) and `robo_market_news`
-   (a Tavily news search for free-text questions such as "why are chip stocks falling today"). It answers with JSON: orders, when to check next, its view of the market, notes to
-   itself, and its policy.
+   (a Tavily news search for free-text questions such as "why are chip stocks falling today"). It answers with JSON: orders, when to check next and why, its view of the market,
+   notes to itself, its policy, the share of the fund it wants invested, plan changes for holdings, and its
+   watchlist (each ticker with why, the buy trigger, the planned size and horizon). Each order carries its plan:
+   thesis, evidence (the data points behind it, with values and sources), alternatives considered, entry basis,
+   horizon in trading days, target, stop, what would prove it wrong, confidence and the position's role; sells
+   also say what triggered them.
 4. Fill the orders at the live price. These rules apply:
    - whole shares only, no commissions
    - buying needs enough cash, and selling needs the shares
    - orders are filled only while the market is open
-5. Write everything to Neon as one transaction: the trades (filled or rejected, with the model's reason), positions,
-   cash, the check itself, and a value snapshot.
+5. Write everything to Neon as one transaction: the trades (filled or rejected, with the model's reason and plan),
+   positions with their current plan, cash, the check itself (including the watchlist and the readout values the
+   model saw), and a value snapshot.
 
 **What the model sees.** The Orkes AI Prompt `robo_trader_instructions` holds the rules and the layout of every
 check. Edit it in the Orkes UI and the next check of every fund uses the new text, with no restart. The prompt is
@@ -71,12 +82,13 @@ deliberately neutral. It states the goal, the account rules and the tools, and n
    These numbers are saved first.
 2. It asks the same model to review its day, using the AI Prompt `robo_trader_daily_review`. The review covers what
    it decided, how that worked out, its own judgment, where the fund stands against the goal (ahead, on track or
-   behind), and what it plans next.
+   behind), what it plans next, and a short note to itself for its next checks.
 
-The review is for the fund's owner. It is never shown to the trader at later checks. The trader only gets the
-closing values, which are plain facts.
+The review is for the fund's owner. Only its note to the trader is shown at later checks (the last 5), next to the
+closing values.
 
-**Durability.** Every Yahoo and Neon call retries. A failed check doesn't stop the fund: it retries 15 minutes later.
+**Durability.** Every Yahoo and Neon call retries. A failed check doesn't stop the fund: it retries 15 minutes later,
+and the next check and the daily review both say that the check failed.
 Market hours, NYSE holidays and early closes are built in (`robo/js/market.js`, holidays listed through 2027).
 
 ## Set it up
@@ -133,16 +145,19 @@ Every fund checks the market for the first time at 09:45 ET on the next trading 
 No check runs in the first 15 minutes after the 09:30 open, so each day's first check already sees the open, the gap
 from the previous close and the opening range. The S&P 500 and NASDAQ are measured from their levels at the run's
 first check, the moment the funds can first trade, not from the previous close.
-The dashboard only reads and controls the run, so you can close it at any time and the funds keep trading.
+The dashboard only reads and controls the run, so you can close it at any time and the funds keep trading. It reads
+Neon only when something can have changed (a fund's check is due, the daily reviews, or a control action), so the
+database can sleep between checks; live prices from Yahoo refresh every 30 seconds.
 
 | On the dashboard | What it shows |
 |---|---|
 | Fund cards | Value, return, the gap to each index, the day's result, cash, positions, checks per day, trades, the next check. **Pause**, **Resume** and **Stop** act on the fund's workflow in Orkes. |
 | Return since the start | Every fund against the S&P 500 and NASDAQ. Market hours only, so nights and weekends take no space. |
-| Daily | One row per trading day: each model's numbers, goal status and its own review, with trades valued at the close. |
-| Activity | Every check: the tools it used and what it looked up, its view, orders with reasons, rejected orders, its notes. Links to each agent run in Orkes. |
-| Holdings | Shares, average cost, live price, the day's change, weight, unrealized profit or loss. |
-| How they trade | A side-by-side comparison: checks per day, the gap between checks, buys and sells, tickers, research, tokens per check, and each model's policy. |
+| Daily | One row per trading day: each model's numbers, goal status, its own review and its note for its next checks, with trades valued at the close. |
+| Activity | Every check: the tools it used and what it looked up, how much it is invested and how much it wants to be, its view, each order with its thesis and plan (hold period, target, stop, confidence, the evidence behind it, what else it considered), plan changes, its watchlist, why it picked its next check time, and the indicators it saw. Links to each agent run in Orkes. |
+| Holdings | Shares, average cost, live price, the day's change, weight, unrealized profit or loss, and each position's plan with a bar from its stop to its target. |
+| Watchlist | The tickers each trader is watching: why, its buy trigger, planned size and hold period, with the live price, RSI and distance from the 50-day average. |
+| How they trade | How much of each fund is invested over time, and a side-by-side comparison: checks per day, the gap between checks, buys and sells, tickers, confidence and planned hold on buys, stops and targets, research, tokens per check, and each model's policy. |
 
 **Housekeeping**
 

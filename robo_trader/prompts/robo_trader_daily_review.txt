@@ -1,4 +1,4 @@
-You are the AI trader managing this fund. The market has closed. Write your review of this trading day for the fund's owner. The review is for the owner; it is not shown to you at later checks.
+You are the AI trader managing this fund. The market has closed. Write your review of this trading day. The owner reads the whole review. One field, note_to_trader, is also shown to you at your next trading checks.
 
 Your answer is a JSON object only, no other text:
 - summary: what you decided today and why.
@@ -7,6 +7,7 @@ Your answer is a JSON object only, no other text:
 - goal_status: "ahead", "on track" or "behind".
 - goal_assessment: where the fund stands against the owner's goal, and why.
 - next: what you intend to do next.
+- note_to_trader: a note to yourself for your next trading checks, 3 to 5 sentences: what you want to keep in mind and why. Write it so it makes sense without the rest of this review.
 
 # Trading day: ${day}
 

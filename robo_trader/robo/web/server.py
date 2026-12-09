@@ -105,26 +105,79 @@ def runs():
     return {"runs": rows, "ui": UI}
 
 
-@app.get("/api/run/{rid}")
-def run(rid: str):
+# ---------------------------------------------------------------------------------------- Neon reads
+# Neon bills for the minutes the database is awake (it sleeps after 5 idle minutes), so the page must not
+# query it every 30 seconds. Fund data is read once and kept until something can have changed it: a fund's
+# next check is due (+2 min for it to finish), a check is running, the 16:05 ET daily review, or a control
+# action from this page. Live prices come from Yahoo and refresh every 30 seconds without touching Neon.
+_run_cache: dict = {}
+_run_lock = threading.Lock()
+
+
+def _valid_until(funds: list, sessions: list) -> float:
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    now = time.time()
+    until = now + 12 * 3600
+    active = {f["id"] for f in funds if f["status"] == "active"}
+    def ts(x):
+        return datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp()
+    if any(s["fund_id"] in active and not s["finished_at"] and s["started_at"] and now - ts(s["started_at"]) < 900
+           for s in sessions):
+        return now + 60                                   # a check is running (one that never finished is ignored)
+    for f in funds:
+        if f["id"] in active and f["next_check_at"]:
+            due = ts(f["next_check_at"]) + 120
+            until = min(until, due if due > now else now + 60)
+    if active:                                            # the end-of-day reviews (16:05 ET, done by ~16:08)
+        et = datetime.now(ZoneInfo("America/New_York"))
+        review = et.replace(hour=16, minute=9, second=0, microsecond=0)
+        if et.weekday() < 5 and et < review:
+            until = min(until, review.astimezone(timezone.utc).timestamp())
+    return until
+
+
+def _forget(rid: str | None = None) -> None:
+    with _run_lock:
+        if rid is None:
+            _run_cache.clear()
+        else:
+            _run_cache.pop(rid, None)
+
+
+def _run_rows(rid: str, fresh: bool = False):
+    with _run_lock:
+        hit = _run_cache.get(rid)
+        if hit and not fresh and time.time() < hit[0]:
+            return hit[1]
+    rows = _query_run(rid)
+    with _run_lock:
+        _run_cache[rid] = (_valid_until(rows[1], rows[4]), rows)
+    if any(s["finished_at"] and s["prompt_tokens"] is None and s["agent_execution_id"] for s in rows[4]):
+        _kick_backfill()
+    return rows
+
+
+def _query_run(rid: str):
     fsub = "SELECT id FROM funds WHERE run_id = $1"
-    run_rows, funds, positions, snaps, sessions, trades, reviews, stats = db.tx([
+    return db.tx([
         (f"""SELECT id, goal, starting_cash, {iso('starts_at')}, {iso('ends_at')}, benchmark_start
              FROM runs WHERE id = $1""", [rid]),
         (f"""SELECT id, label, model, cash, policy, status, workflow_id, {iso('next_check_at')}, {iso('created_at')}
              FROM funds WHERE run_id = $1 ORDER BY id""", [rid]),
-        (f"SELECT fund_id, symbol, quantity, avg_cost, {iso('opened_at')} FROM positions WHERE fund_id IN ({fsub})", [rid]),
+        (f"SELECT fund_id, symbol, quantity, avg_cost, plan, {iso('opened_at')} FROM positions WHERE fund_id IN ({fsub})", [rid]),
         (f"""SELECT fund_id, {iso('taken_at')}, total_value, spx, ndx FROM snapshots
              WHERE fund_id IN ({fsub}) ORDER BY taken_at""", [rid]),
         (f"""SELECT id, fund_id, {iso('started_at')}, {iso('finished_at')}, market_view, notes, next_check_minutes,
-             llm_calls, tool_calls, prompt_tokens, completion_tokens, tools, decision, agent_execution_id
+             llm_calls, tool_calls, prompt_tokens, completion_tokens, tools, decision, agent_execution_id,
+             watchlist, target_invested_pct, invested_pct, next_check_reason, error
              FROM sessions WHERE fund_id IN ({fsub}) ORDER BY id DESC LIMIT 400""", [rid]),
         (f"""SELECT id, fund_id, session_id, side, symbol, quantity, price, amount, status, reject_reason, reason,
-             realized_pnl, {iso('executed_at')} FROM trades WHERE fund_id IN ({fsub}) ORDER BY id DESC LIMIT 1000""", [rid]),
+             realized_pnl, plan, {iso('executed_at')} FROM trades WHERE fund_id IN ({fsub}) ORDER BY id DESC LIMIT 1000""", [rid]),
         (f"""SELECT fund_id, trading_day::text AS trading_day, open_value, close_value, cash, holdings_value,
              day_return, total_return, spx, ndx, spx_day, ndx_day, spx_total, ndx_total, checks, trades_filled,
              trades_rejected, facts, summary, outcomes, self_assessment, goal_status, goal_assessment, next_steps,
-             review_error, prompt_tokens, completion_tokens, execution_id
+             note_to_trader, review_error, prompt_tokens, completion_tokens, execution_id
              FROM daily_reviews WHERE fund_id IN ({fsub}) ORDER BY trading_day DESC, fund_id""", [rid]),
         (f"""SELECT f.id AS fund_id,
                (SELECT count(*) FROM sessions s WHERE s.fund_id = f.id AND s.finished_at IS NOT NULL) AS checks,
@@ -151,12 +204,34 @@ def run(rid: str):
                (SELECT count(*) FILTER (WHERE s.decision->>'policy' IS NOT NULL) FROM sessions s
                   WHERE s.fund_id = f.id) AS policy_versions
              FROM funds f WHERE f.run_id = $1""", [rid]),
+        # the technical readout each fund saw at its latest check (for the watchlist view)
+        (f"""SELECT DISTINCT ON (fund_id) fund_id, id AS session_id, readout FROM sessions
+             WHERE fund_id IN ({fsub}) AND finished_at IS NOT NULL AND readout IS NOT NULL
+             ORDER BY fund_id, id DESC""", [rid]),
     ])
+
+
+@app.get("/api/session/{sid}/readout")
+def session_readout(sid: int):
+    """The indicator values one check showed its trader (read on demand, not with every refresh)."""
+    rows = db.rows("SELECT readout FROM sessions WHERE id = $1", sid)
+    if not rows:
+        raise HTTPException(404, "Check not found")
+    return {"readout": rows[0]["readout"] or {}}
+
+
+@app.get("/api/run/{rid}")
+def run(rid: str, fresh: bool = False):
+    run_rows, funds, positions, snaps, sessions, trades, reviews, stats, latest_readout = _run_rows(rid, fresh)
     if not run_rows:
         raise HTTPException(404, "Run not found")
     r = run_rows[0]
     held = {p["symbol"] for p in positions}
-    px = live_prices(held)
+    watched = set()
+    for f in funds:                     # the latest watchlist of each fund, priced live too
+        last = next((x for x in sessions if x["fund_id"] == f["id"] and x["finished_at"] and x["watchlist"] is not None), None)
+        watched |= {w.get("symbol") for w in (last["watchlist"] if last else []) if isinstance(w, dict) and w.get("symbol")}
+    px = live_prices(held | watched)
     spx, ndx = (px.get("^GSPC") or {}).get("price"), (px.get("^IXIC") or {}).get("price")
     bench = r.get("benchmark_start") or {}
     stats_by = {s["fund_id"]: s for s in stats}
@@ -178,7 +253,7 @@ def run(rid: str):
             hold.append({"symbol": p["symbol"], "quantity": q, "avg_cost": avg, "price": price,
                          "value": q * price, "day_change": (price / prev - 1) * 100 if prev else None,
                          "unrealized": (price - avg) * q, "unrealized_pct": (price / avg - 1) * 100,
-                         "opened_at": p["opened_at"]})
+                         "opened_at": p["opened_at"], "plan": p.get("plan")})
         cash = float(f["cash"])
         total = cash + hv
         for h in hold:
@@ -199,6 +274,8 @@ def run(rid: str):
         "series": [{"fund_id": s["fund_id"], "t": s["taken_at"], "v": float(s["total_value"]),
                     "spx": num(s["spx"]), "ndx": num(s["ndx"])} for s in snaps],
         "sessions": sessions, "trades": trades, "reviews": reviews,
+        "readout": {r["fund_id"]: r["readout"] for r in latest_readout},
+        "watch_prices": {k: (px.get(k) or {}).get("price") for k in watched},
         "ui": UI, "now": time.time(),
     }
 
@@ -229,6 +306,7 @@ def new_run(body: NewRun):
     ex = orkes.wait(eid, 90)
     if ex.get("status") != "COMPLETED":
         raise HTTPException(502, f"The run did not start: {ex.get('reasonForIncompletion') or ex.get('status')}")
+    _forget()
     return {"run_id": ex["output"]["run_id"], "execution_url": f"{UI}/execution/{eid}"}
 
 
@@ -250,6 +328,7 @@ def control(fid: str, action: str):
         raise HTTPException(502, f"Orkes said: {r.text[:200]}")
     db.rows("UPDATE funds SET status = $2 WHERE id = $1", fid, status)
     _wf_cache.pop(wid, None)
+    _forget()
     return {"status": status}
 
 
@@ -289,13 +368,18 @@ def backfill_once(limit: int = 15) -> int:
     return len(todo)
 
 
-def _backfill_loop():
-    while True:
+_backfill_busy = threading.Lock()
+
+
+def _kick_backfill() -> None:
+    """Fill in token counts in the background, only when finished checks are missing them (no polling)."""
+    def work():
         try:
-            backfill_once()
+            if backfill_once():
+                _forget()          # show the counts on the next refresh
         except Exception:  # noqa: BLE001
             pass
-        time.sleep(60)
-
-
-threading.Thread(target=_backfill_loop, daemon=True).start()
+        finally:
+            _backfill_busy.release()
+    if _backfill_busy.acquire(blocking=False):
+        threading.Thread(target=work, daemon=True).start()

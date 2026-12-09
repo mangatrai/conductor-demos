@@ -127,3 +127,16 @@ CREATE TABLE IF NOT EXISTS daily_reviews (
 -- Tools each check used ([{tool, detail}]), filled in from the agent execution by the dashboard.
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS tools jsonb;
 CREATE INDEX IF NOT EXISTS daily_reviews_day_idx ON daily_reviews (trading_day);
+
+-- Why the models trade (2026-12-09): each order's plan, each holding's current plan, the watchlist,
+-- the invested share the trader wants, the technical readout it saw, failed checks, and the review's
+-- note to the trader (shown at later checks).
+ALTER TABLE trades        ADD COLUMN IF NOT EXISTS plan jsonb;                 -- thesis, evidence[], alternatives[], horizon_days, target, stop, ...
+ALTER TABLE positions     ADD COLUMN IF NOT EXISTS plan jsonb;                 -- the current plan (latest buy, plus holding_updates)
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS watchlist jsonb;            -- [{symbol, why, buy_trigger, planned_size, horizon_days}] (NULL = none given)
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS target_invested_pct numeric(6,2);
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS invested_pct numeric(6,2);  -- actual, after the check's trades
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS next_check_reason text;
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS readout jsonb;              -- indicator values per ticker, as shown to the model
+ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS error text;                 -- set when the model gave no usable answer
+ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS note_to_trader text;

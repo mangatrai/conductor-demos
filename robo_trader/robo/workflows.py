@@ -24,21 +24,25 @@ def trading_session() -> dict:
         q(f"""SELECT f.id, f.label, f.model, f.cash, f.policy, r.goal, r.starting_cash,
               {iso('r.starts_at')}, {iso('r.ends_at')}, r.benchmark_start
               FROM funds f JOIN runs r ON r.id = f.run_id WHERE f.id = $1""", fid),
-        q("SELECT symbol, quantity, avg_cost FROM positions WHERE fund_id = $1 ORDER BY symbol", fid),
-        q(f"""SELECT {iso('started_at')}, notes, next_check_minutes FROM sessions
-              WHERE fund_id = $1 AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 3""", fid),
+        q(f"""SELECT symbol, quantity, avg_cost, plan, {iso('opened_at')} FROM positions
+              WHERE fund_id = $1 ORDER BY symbol""", fid),
+        q(f"""SELECT {iso('started_at')}, notes, next_check_minutes, COALESCE(error, decision->>'error') AS error
+              FROM sessions WHERE fund_id = $1 AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 3""", fid),
         q(f"""SELECT {iso('executed_at')}, side, symbol, quantity, price, status, reject_reason, realized_pnl
               FROM trades WHERE fund_id = $1 ORDER BY id DESC LIMIT 12""", fid),
         q("INSERT INTO sessions (fund_id) VALUES ($1) RETURNING id", fid),
         q(f"""SELECT trading_day::text AS trading_day, close_value, day_return, spx_day, ndx_day
               FROM daily_reviews WHERE fund_id = $1 ORDER BY trading_day DESC LIMIT {config.HISTORY_DAYS}""", fid),
+        # 6: the watchlist from the last check that gave one; 7: notes from the daily reviews
+        q("""SELECT watchlist FROM sessions WHERE fund_id = $1 AND finished_at IS NOT NULL AND watchlist IS NOT NULL
+             ORDER BY id DESC LIMIT 1""", fid),
+        q(f"""SELECT trading_day::text AS trading_day, note_to_trader FROM daily_reviews
+              WHERE fund_id = $1 AND note_to_trader IS NOT NULL ORDER BY trading_day DESC
+              LIMIT {config.REVIEW_NOTES}""", fid),
     ])
     rows = "${load.output.response.body.results"
-    plan = inline_expr("plan", """(function () {
-        var s = {"SPY": 1};
-        U.arr($.positions).forEach(function (p) { s[p.symbol] = 1; });
-        return {symbols: U.keys(s).join(",")};
-    })()""", positions=rows + "[1].rows}")
+    plan = inline("plan", ["util", "readout_plan"], positions=rows + "[1].rows}",
+                  watchlist=rows + "[6].rows[0].watchlist}", yahoo=Y, max_watch=config.WATCHLIST_MAX)
     market = {"name": "market", "taskReferenceName": "market", "type": "FORK_JOIN", "forkTasks": [
         [http_get("indexes", f"{Y}/v8/finance/spark?symbols=%5EGSPC,%5EIXIC,%5EDJI,%5ERUT,%5EVIX&range=1d&interval=1m", optional=True)],
         [http_get("holdings", f"{Y}/v8/finance/spark?symbols=${{plan.output.result.symbols}}&range=3mo&interval=1d", optional=True)],
@@ -49,17 +53,25 @@ def trading_session() -> dict:
     ]}
     join = {"name": "market_join", "taskReferenceName": "market_join", "type": "JOIN",
             "joinOn": ["indexes", "holdings", "gainers", "losers", "actives", "trending"]}
-    screen = inline("screen", ["util", "market", "screen"],
+    # Two Yahoo chart calls per ticker (1y daily, 5d of 5-minute bars), all in parallel, for the readout.
+    readout = {"name": "readout", "taskReferenceName": "readout", "type": "FORK_JOIN_DYNAMIC",
+               "inputParameters": {"dynamicTasks": "${plan.output.result.tasks}",
+                                   "dynamicTasksInput": "${plan.output.result.inputs}"},
+               "dynamicForkTasksParam": "dynamicTasks", "dynamicForkTasksInputParamName": "dynamicTasksInput"}
+    readout_join = {"name": "readout_join", "taskReferenceName": "readout_join", "type": "JOIN"}
+    screen = inline("screen", ["util", "market", "readout", "screen"],
                     indexes="${indexes.output.response.body}", holdings="${holdings.output.response.body}",
                     positions=rows + "[1].rows}", gainers="${gainers.output.response.body}",
                     losers="${losers.output.response.body}", actives="${actives.output.response.body}",
-                    trending="${trending.output.response.body}")
+                    trending="${trending.output.response.body}",
+                    watchlist=rows + "[6].rows[0].watchlist}", readout="${readout_join.output}",
+                    readout_map="${plan.output.result.map}")
     prompt = inline("prompt", ["util", "market", "prompt"], db=rows + "}", screen="${screen.output.result}")
     agent = {"name": "agent", "taskReferenceName": "agent", "type": "SUB_WORKFLOW", "optional": True,
              "subWorkflowParam": {"name": "${workflow.input.agent}"},
              "inputParameters": {k: "${prompt.output.result.%s}" % k for k in ("prompt",) + config.PROMPT_VARIABLES}}
     decision = inline("decision", ["util", "decision"], agent="${agent.output}",
-                      min_gap=config.MIN_CHECK_MINUTES)
+                      min_gap=config.MIN_CHECK_MINUTES, max_watch=config.WATCHLIST_MAX)
     quotes = http_get("quotes", f"{Y}/v8/finance/spark?symbols=${{decision.output.result.quote_symbols}}"
                                 "&range=1d&interval=1d", optional=True)
     book = inline("book", ["util", "market", "book"], db=rows + "}",
@@ -69,7 +81,7 @@ def trading_session() -> dict:
     save = sql("save", "${book.output.result.queries}")
     return _wf(config.WF_SESSION,
                "One trading check: read the fund and the market, let the AI trader decide, book its trades.",
-               [load, plan, market, join, screen, prompt, agent, decision, quotes, book, save],
+               [load, plan, market, join, readout, readout_join, screen, prompt, agent, decision, quotes, book, save],
                inputParameters=["fund_id", "agent", "allow_closed"],
                outputParameters={
                    "session_id": rows + "[4].rows[0].id}",
@@ -129,7 +141,7 @@ def daily_review() -> dict:
         q("SELECT symbol, quantity, avg_cost FROM positions WHERE fund_id = $1 ORDER BY symbol", fid),
         q(f"""SELECT {iso('executed_at')}, side, symbol, quantity, price, status, reject_reason, reason, realized_pnl
               FROM trades WHERE fund_id = $1 AND {on_day % 'executed_at'} ORDER BY id""", fid, day),
-        q(f"""SELECT {iso('started_at')}, market_view, decision FROM sessions
+        q(f"""SELECT {iso('started_at')}, market_view, decision, error FROM sessions
               WHERE fund_id = $1 AND finished_at IS NOT NULL AND {on_day % 'started_at'} ORDER BY id""", fid, day),
         q("""SELECT trading_day::text AS trading_day, close_value FROM daily_reviews
              WHERE fund_id = $1 AND trading_day < $2::date ORDER BY trading_day DESC LIMIT 1""", fid, day),

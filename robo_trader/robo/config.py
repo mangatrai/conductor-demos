@@ -56,13 +56,15 @@ FUNDS = [
 # Central prompt (Orkes AI Prompt): the rules plus the layout of each check.
 # Edit it in the Orkes UI; the next check of every fund uses the new text.
 PROMPT_NAME = "robo_trader_instructions"
-PROMPT_VARIABLES = ("clock", "fund", "history", "policy", "notes", "trades", "screen")
+PROMPT_VARIABLES = ("clock", "fund", "history", "reviews", "policy", "notes", "trades", "screen")
 
-# End-of-day review (one LLM call per fund after each close). For the owner and the dashboard;
-# never shown to the trader at later checks.
+# End-of-day review (one LLM call per fund after each close), for the owner and the dashboard.
+# Only its note_to_trader is shown to the trader, at later checks (the last REVIEW_NOTES of them).
 REVIEW_PROMPT_NAME = "robo_trader_daily_review"
 REVIEW_VARIABLES = ("day", "fund", "today", "checks", "trades", "holdings")
 HISTORY_DAYS = 10         # recent closes shown to the trader at each check
+REVIEW_NOTES = 5          # recent review notes (note_to_trader) shown to the trader at each check
+WATCHLIST_MAX = 15        # tickers on a trader's watchlist that get a technical readout
 
 MIN_CHECK_MINUTES = 5      # shortest gap between two checks
 AGENT_MAX_TURNS = 20       # LLM turns per check (each tool round is one turn)

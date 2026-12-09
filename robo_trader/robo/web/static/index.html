@@ -144,7 +144,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) 
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } } };
 
 // ------------------------------------------------------------------------------------------ state
-const S = { runs: [], runId: null, d: null, tab: store.get('robo-tab') || 'daily', feed: 'all', open: new Set(), more: new Set() };
+const S = { runs: [], runId: null, d: null, tab: store.get('robo-tab') || 'daily', feed: 'all', open: new Set(), more: new Set(), readouts: {} };
 const fundOf = (id) => S.d.funds.find((f) => f.id === id);
 const shortLabel = (f) => f.label.replace(/^Claude /, '').replace(/^GPT-/, 'GPT ');
 
@@ -157,10 +157,10 @@ async function loadRuns(select) {
   S.runId = select || (S.runs.some((r) => r.id === S.runId) ? S.runId : (S.runs.some((r) => r.id === store.get('robo-run')) ? store.get('robo-run') : S.runs[0]?.id));
   if (S.runId) sel.value = S.runId;
 }
-async function refresh() {
+async function refresh(fresh) {
   if (!S.runId) { renderEmpty(); return; }
   try {
-    S.d = await api('GET', `/api/run/${encodeURIComponent(S.runId)}`);
+    S.d = await api('GET', `/api/run/${encodeURIComponent(S.runId)}${fresh === true ? '?fresh=true' : ''}`);
     render();
   } catch (e) { toast(e.message, 'bad'); }
 }
@@ -168,7 +168,8 @@ async function refresh() {
 // ------------------------------------------------------------------------------------------ render
 function render() {
   renderRunBar(); renderFunds(); renderChart(); renderTabs();
-  document.getElementById('footer').textContent = `Updated ${fmtTime(new Date().toISOString())} · refreshes every 30 seconds · prices from Yahoo Finance`;
+  document.getElementById('footer').innerHTML = `Updated ${esc(fmtTime(new Date().toISOString()))} · prices refresh every 30 seconds, fund data after each check · prices from Yahoo Finance · <button id="refresh-now" class="underline hover:text-ink-600">Refresh now</button>`;
+  document.getElementById('refresh-now').onclick = () => refresh(true);
 }
 function renderEmpty() {
   document.getElementById('run-bar').innerHTML = `<div class="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-ink-200">
@@ -322,12 +323,13 @@ function renderChart() {
     <div id="chart" class="relative mt-3 h-[300px]">${enough ? '' : '<div class="grid h-full place-items-center rounded-xl bg-ink-50 text-sm text-ink-500">The chart fills in once the market opens and the traders start checking it.</div>'}</div>`;
   if (enough) drawChart(document.getElementById('chart'), ser);
 }
-function drawChart(el, ser) {
-  const W = el.clientWidth, H = 300, m = {l: 52, r: 118, t: 10, b: 28};
+function drawChart(el, ser, opt = {}) {
+  const fmt = opt.fmt || pct, W = el.clientWidth, H = el.clientHeight || 300, m = {l: 52, r: 118, t: 10, b: 28};
   const all = ser.flatMap((s) => s.pts);
   const xmin = Math.min(...all.map((p) => p.x)), xmax = Math.max(xmin + DAYMIN, ...all.map((p) => p.x));
   let ymin = Math.min(0, ...all.map((p) => p.y)), ymax = Math.max(0, ...all.map((p) => p.y));
   const pad = Math.max(0.25, (ymax - ymin) * 0.1); ymin -= pad; ymax += pad;
+  if (opt.ymin !== undefined) { ymin = opt.ymin; ymax = opt.ymax; }
   const X = (x) => m.l + (x - xmin) / (xmax - xmin) * (W - m.l - m.r);
   const Y = (y) => m.t + (ymax - y) / (ymax - ymin) * (H - m.t - m.b);
   const yt = niceTicks(ymin, ymax, 5);
@@ -338,7 +340,7 @@ function drawChart(el, ser) {
   let svg = `<svg width="${W}" height="${H}" class="overflow-visible">`;
   yt.forEach((v) => {
     svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${Math.abs(v) < 1e-9 ? '#a2a8b5' : '#eef0f5'}" stroke-width="1"/>
-            <text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="#7a8296" class="tnum">${v > 0 ? '+' : ''}${(+v.toFixed(2))}%</text>`;
+            <text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="#7a8296" class="tnum">${opt.fmt ? opt.fmt(v) : (v > 0 ? '+' : '') + (+v.toFixed(2)) + '%'}</text>`;
   });
   for (let d = firstDay; d <= lastDay; d += every) {
     if (!dayLabel[d]) continue;
@@ -352,10 +354,12 @@ function drawChart(el, ser) {
   // direct labels at the line ends, nudged apart
   const ends = ser.map((s) => { const p = s.pts[s.pts.length - 1]; return {s, x: X(p.x), y: Y(p.y), v: p.y}; }).sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+  const over = ends.length ? ends[ends.length - 1].y - (H - m.b - 6) : 0;     // keep the labels above the x axis
+  if (over > 0) ends.forEach((e) => { e.y -= over; });
   ends.forEach((e) => {
     const p = e.s.pts[e.s.pts.length - 1];
     svg += `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${e.s.color}" stroke="#fff" stroke-width="2"/>
-            <text x="${X(p.x) + 10}" y="${e.y + 4}" font-size="12" font-weight="600" fill="#2a3350">${esc(e.s.name)} <tspan font-weight="400" fill="#57637f">${pct(e.v)}</tspan></text>`;
+            <text x="${X(p.x) + 10}" y="${e.y + 4}" font-size="12" font-weight="600" fill="#2a3350">${esc(e.s.name)} <tspan font-weight="400" fill="#57637f">${fmt(e.v)}</tspan></text>`;
   });
   svg += `<g id="hover" visibility="hidden"><line id="hv-line" y1="${m.t}" y2="${H - m.b}" stroke="#a2a8b5" stroke-dasharray="3 3"/>${ser.map((s, i) => `<circle id="hv-${i}" r="4.5" fill="${s.color}" stroke="#fff" stroke-width="2"/>`).join('')}</g>
           <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hv-area"/></svg>
@@ -375,7 +379,7 @@ function drawChart(el, ser) {
       if (!p) { c.setAttribute('visibility', 'hidden'); return ''; }
       c.setAttribute('visibility', 'visible'); c.setAttribute('cx', X(x)); c.setAttribute('cy', Y(p.y));
       if (p.x === x) t = p.t;
-      return `<div class="flex items-center gap-2"><span class="h-2.5 w-2.5 rounded-full" style="background:${s.color}"></span><span class="text-ink-700">${esc(s.full)}</span><span class="ml-auto pl-3 font-semibold tnum">${pct(p.y)}</span></div>`;
+      return `<div class="flex items-center gap-2"><span class="h-2.5 w-2.5 rounded-full" style="background:${s.color}"></span><span class="text-ink-700">${esc(s.full)}</span><span class="ml-auto pl-3 font-semibold tnum">${fmt(p.y)}</span></div>`;
     }).join('');
     tip.innerHTML = `<p class="mb-1 text-xs font-semibold text-ink-500">${esc(fmtWhen(t))}</p>${rows}`;
     tip.classList.remove('hidden');
@@ -386,11 +390,12 @@ function drawChart(el, ser) {
 }
 
 // ------------------------------------------------------------------------------------------ tabs
-const TABS = [['daily', 'Daily'], ['activity', 'Activity'], ['holdings', 'Holdings'], ['behavior', 'How they trade']];
+const TABS = [['daily', 'Daily'], ['activity', 'Activity'], ['holdings', 'Holdings'], ['watchlist', 'Watchlist'], ['behavior', 'How they trade']];
 function renderTabs() {
   document.getElementById('tabs').innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="rounded-t-lg px-4 py-2 ${S.tab === k ? 'border-b-2 border-brand-500 text-brand-600' : 'text-ink-500 hover:text-ink-800'}">${l}</button>`).join('');
   const body = document.getElementById('tab-body');
-  body.innerHTML = ({daily: daily, activity: activity, holdings: holdings, behavior: behavior}[S.tab] || daily)();
+  body.innerHTML = ({daily: daily, activity: activity, holdings: holdings, watchlist: watchlist, behavior: behavior}[S.tab] || daily)();
+  if (S.tab === 'behavior') drawInvested();
 }
 
 const GOAL = {ahead: ['Ahead', 'bg-ok-50 text-ok-700', 'up'], 'on track': ['On track', 'bg-brand-50 text-brand-600', 'flat'], behind: ['Behind', 'bg-warn-50 text-warn-700', 'down']};
@@ -402,7 +407,7 @@ function daily() {
   const {reviews, funds} = S.d;
   if (!reviews.length) return `<p class="text-ink-500">After each market close, every trader writes a review of its day: what it decided, how it worked out, and where the fund stands against the goal. The first one arrives at 16:05 ET on the first trading day.</p>`;
   const days = [...new Set(reviews.map((r) => r.trading_day))];
-  return `<p class="mb-4 text-sm text-ink-500">Written by each model after the close. The numbers come from the fund’s records; the words are the model’s own. Reviews are for you: the traders never see them at later checks.</p>
+  return `<p class="mb-4 text-sm text-ink-500">Written by each model after the close. The numbers come from the fund’s records; the words are the model’s own. The review is for you; only its short note to itself is shown to the trader at its next checks.</p>
     <div class="space-y-4">${days.map((d, di) => {
     const rs = reviews.filter((r) => r.trading_day === d), r0 = rs[0];
     const open = S.open.has(d) || (di === 0 && !S.open.has('closed:' + d));
@@ -433,6 +438,7 @@ function reviewCard(f, r) {
     </div>
     <div class="mt-3 space-y-3">
       ${r.review_error ? `<p class="rounded-lg bg-warn-50 px-3 py-2 text-sm text-warn-700">The model’s review is missing for this day (${esc(r.review_error)}). The numbers above are complete.</p>` : ''}
+      ${r.note_to_trader ? `<div class="rounded-lg bg-brand-50 px-3 py-2"><p class="text-xs font-bold uppercase tracking-wide text-brand-600">Its note for its next checks</p><p class="mt-0.5 whitespace-pre-line text-sm leading-relaxed text-ink-800">${esc(r.note_to_trader)}</p></div>` : ''}
       ${block('What it decided', r.summary)}
       ${more ? block('How it worked out', r.outcomes) + block('Its own judgment', r.self_assessment) + block('Against the goal', r.goal_assessment) + block('What it plans next', r.next_steps) : ''}
       ${more && trades.length ? `<div><p class="text-xs font-bold uppercase tracking-wide text-ink-500">Trades, marked at the close</p><div class="mt-1 divide-y divide-ink-100 text-sm">${trades.map((t) => `<div class="flex flex-wrap gap-x-2 py-1.5 tnum">
@@ -441,6 +447,117 @@ function reviewCard(f, r) {
             : `<span class="ml-auto text-bad-700">Rejected: ${esc(t.reject_reason)}</span>`}</div>`).join('')}</div></div>` : ''}
       <button data-more="${esc(key)}" class="text-sm font-semibold text-brand-500 hover:underline">${more ? 'Show less' : 'Read the full review'}</button>
     </div></div>`;
+}
+
+// ------------------------------------------------------------------------------------------ trade plans
+// Each order carries the trader's plan (thesis, evidence, horizon, target, stop, ...); each holding keeps
+// its current plan. These helpers show them compactly: chips first, the full reasoning behind "more".
+const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
+const list = (x) => Array.isArray(x) ? x.filter(Boolean) : (x ? [String(x)] : []);
+const tdays = (d) => d === null || d === undefined ? '' : `${d} trading day${Number(d) === 1 ? '' : 's'}`;
+const short = (t, k = 46) => { t = String(t ?? ''); return t.length > k ? t.slice(0, k - 1) + '…' : t; };
+const isNone = (t) => !t || /^\s*none\b/i.test(String(t));
+function chip(label, value, title = '', cls = 'bg-ink-100 text-ink-700') {
+  if (value === null || value === undefined || value === '') return '';
+  return `<span class="inline-flex max-w-full items-center gap-1 rounded-md px-2 py-0.5 text-xs ${cls}" ${title ? `title="${esc(title)}"` : ''}><span class="text-ink-500">${label}</span><span class="truncate font-semibold">${value}</span></span>`;
+}
+function confidence(c) {
+  c = n(c); if (c === null) return '';
+  return `<span class="inline-flex items-center gap-1.5 rounded-md bg-ink-100 px-2 py-0.5 text-xs text-ink-500" title="How sure the trader said it was">Confidence
+    <span class="h-1.5 w-12 overflow-hidden rounded-full bg-ink-200"><span class="block h-full rounded-full bg-brand-400" style="width:${Math.max(0, Math.min(100, c))}%"></span></span><span class="font-semibold text-ink-700 tnum">${c}</span></span>`;
+}
+// A target or stop: its price and distance from `ref` when it has one, else its words (shortened).
+function level(text, num, ref) {
+  if (isNone(text)) return 'none';
+  num = n(num);
+  if (num !== null && ref) return `${price(num)} <span class="font-normal">(${pct((num / ref - 1) * 100, 1)})</span>`;
+  return esc(short(text));
+}
+function planChips(p, ref, side = 'buy') {
+  p = obj(p);
+  if (side === 'sell') return [p.trigger ? chip('Trigger', esc(short(p.trigger, 60)), p.trigger, 'bg-bad-50 text-bad-700') : '', confidence(p.confidence)].join('');
+  return [p.role ? chip('Role', esc(short(p.role, 40)), p.role, 'bg-brand-50 text-brand-600') : '',
+          p.horizon_days !== undefined ? chip('Hold', tdays(p.horizon_days)) : '',
+          p.target ? chip('Target', level(p.target, p.target_price, ref), p.target, 'bg-ok-50 text-ok-700') : '',
+          p.stop ? chip('Stop', level(p.stop, p.stop_price, ref), p.stop, 'bg-bad-50 text-bad-700') : '',
+          confidence(p.confidence)].join('');
+}
+function planDetail(p, side = 'buy') {
+  p = obj(p);
+  const sec = (title, body) => body ? `<div><p class="text-xs font-bold uppercase tracking-wide text-ink-500">${title}</p>${body}</div>` : '';
+  const para = (t) => t ? `<p class="text-sm leading-relaxed text-ink-700">${esc(t)}</p>` : '';
+  const bullets = (xs) => xs.length ? `<ul class="mt-0.5 list-disc space-y-0.5 pl-5 text-sm text-ink-700">${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `<div class="mt-2 space-y-2">
+    ${sec('What it based this on', bullets(list(p.evidence)))}
+    ${sec('Also considered', bullets(list(p.alternatives)))}
+    ${side === 'buy' ? sec('Why enter here', para(p.entry_basis)) : ''}
+    ${side === 'buy' && p.target ? sec('Take profit', para(p.target)) : ''}
+    ${side === 'buy' && p.stop ? sec('Cut the position', para(p.stop)) : ''}
+    ${sec('What would prove it wrong', para(p.invalidation))}
+    ${side === 'sell' ? sec('What triggered the sale', para(p.trigger)) : ''}
+  </div>`;
+}
+// Where the price sits between the stop and the target (with the average cost marked).
+function planBar(p, px, avg) {
+  p = obj(p);
+  const lo = n(p.stop_price), hi = n(p.target_price);
+  if (lo === null || hi === null || hi <= lo || px === null) return '';
+  const at = (v) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  return `<div class="mt-2 max-w-md">
+    <div class="relative h-2 rounded-full" style="background:linear-gradient(90deg,#fbd5db,#eef0f5 50%,#cdeee1)">
+      ${avg ? `<span class="absolute top-1/2 h-3.5 w-0.5 -translate-y-1/2 bg-ink-400" style="left:${at(avg)}%" title="Average cost ${price(avg)}"></span>` : ''}
+      <span class="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand-500 shadow" style="left:${at(px)}%" title="Now ${price(px)}"></span>
+    </div>
+    <div class="mt-1 flex justify-between text-xs text-ink-500 tnum"><span>Stop ${price(lo)} (${pct((lo / px - 1) * 100, 1)})</span><span>Now ${price(px)}</span><span>Target ${price(hi)} (${pct((hi / px - 1) * 100, 1)})</span></div>
+  </div>`;
+}
+// The technical readout one check showed its trader (or the latest one, for the watchlist).
+function readoutTable(ro, only) {
+  const rows = Object.values(obj(ro)).filter((r) => r && (!only || only.includes(r.symbol)));
+  if (!rows.length) return '<p class="text-sm text-ink-500">No indicator data for this check.</p>';
+  const vs = (v, px) => v === null || v === undefined || !px ? '—' : `<span class="${tone(px - v)}">${pct((px / v - 1) * 100, 1)}</span>`;
+  const rsi = (v) => v === null || v === undefined ? '—' : `<span class="${v >= 70 ? 'text-bad-700' : v <= 30 ? 'text-ok-700' : ''}">${Math.round(v)}</span>`;
+  const sr = (xs) => (xs || []).map((x) => price(x.price)).join(', ') || '—';
+  return `<div class="overflow-x-auto"><table class="w-full text-xs tnum">
+    <thead><tr class="border-b border-ink-200 text-left text-ink-500">
+      <th class="py-1.5 pr-2 font-semibold">Ticker</th><th class="px-2 text-right font-semibold">Price</th><th class="px-2 text-right font-semibold">Day</th>
+      <th class="px-2 text-right font-semibold" title="RSI(14), daily / 1-hour">RSI d / 1h</th>
+      <th class="px-2 text-right font-semibold" title="Price vs the 20, 50 and 200-day averages">vs SMA 20 · 50 · 200</th>
+      <th class="px-2 text-right font-semibold" title="MACD histogram">MACD hist</th><th class="px-2 text-right font-semibold" title="Price vs the session VWAP">vs VWAP</th>
+      <th class="px-2 text-right font-semibold" title="Volume vs the 30-day average day">Volume</th>
+      <th class="px-2 text-right font-semibold">Support</th><th class="pl-2 text-right font-semibold">Resistance</th></tr></thead>
+    <tbody class="divide-y divide-ink-100">${rows.map((r) => `<tr title="${esc((r.divergence || []).join('; '))}">
+      <td class="py-1.5 pr-2 font-semibold">${esc(r.symbol)}${(r.divergence || []).length ? ' <span class="text-warn-700">◆</span>' : ''}</td>
+      <td class="px-2 text-right">${price(n(r.price))}</td><td class="px-2 text-right ${tone(n(r.day_change))}">${pct(n(r.day_change))}</td>
+      <td class="px-2 text-right">${rsi(n(r.rsi_d))} / ${rsi(n(r.rsi_h))}</td>
+      <td class="px-2 text-right">${vs(n(r.sma20), n(r.price))} · ${vs(n(r.sma50), n(r.price))} · ${vs(n(r.sma200), n(r.price))}</td>
+      <td class="px-2 text-right ${tone(n(r.macd_hist))}">${r.macd_hist ?? '—'}</td><td class="px-2 text-right">${vs(n(r.vwap), n(r.price))}</td>
+      <td class="px-2 text-right">${r.vol_ratio ? r.vol_ratio + '×' : '—'}</td>
+      <td class="px-2 text-right">${sr(r.support)}</td><td class="pl-2 text-right">${sr(r.resistance)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="mt-1 text-xs text-ink-400">Computed from Yahoo Finance prices and shown to the trader as numbers. ◆ marks a price/RSI or price/MACD divergence (hover the row).</p>`;
+}
+const latestWatch = (f) => S.d.sessions.find((s) => s.fund_id === f.id && s.finished_at && s.watchlist !== null && s.watchlist !== undefined);
+
+function watchlist() {
+  const fs = S.d.funds;
+  return `<p class="mb-4 text-sm text-ink-500">Tickers each trader is watching, with the condition it gave for buying. It rewrites the list at every check; every ticker on it gets a full technical readout at the next check.</p>
+    <div class="space-y-6">${fs.map((f) => {
+    const s = latestWatch(f), wl = s ? (s.watchlist || []) : [], ro = obj(S.d.readout[f.id]);
+    return `<div>
+      <div class="mb-2 flex flex-wrap items-center gap-2"><span class="h-3 w-3 rounded-full" style="background:${f.color}"></span><h3 class="font-bold">${esc(f.label)}</h3>
+        <span class="text-sm text-ink-500">${s ? `${wl.length} ticker${wl.length === 1 ? '' : 's'} · as of its check ${esc(fmtWhen(s.started_at))}` : ''}</span></div>
+      ${!s ? '<p class="rounded-xl bg-ink-50 p-4 text-sm text-ink-500">No watchlist yet. Each trader writes one at its next check.</p>'
+        : !wl.length ? '<p class="rounded-xl bg-ink-50 p-4 text-sm text-ink-500">It is not watching anything right now.</p>'
+        : `<div class="overflow-x-auto"><table class="w-full text-sm">
+          <thead><tr class="border-b border-ink-200 text-left text-xs text-ink-500"><th class="py-2 pr-2 font-semibold">Ticker</th><th class="px-2 text-right font-semibold">Price</th><th class="px-2 text-right font-semibold" title="RSI(14) daily">RSI</th><th class="px-2 text-right font-semibold">vs 50-day</th><th class="px-2 font-semibold">Why it is watching</th><th class="px-2 font-semibold">Buy trigger</th><th class="px-2 font-semibold">Size</th><th class="pl-2 text-right font-semibold">Hold</th></tr></thead>
+          <tbody class="divide-y divide-ink-100">${wl.map((w) => { const r = obj(ro[w.symbol]), live = n(S.d.watch_prices[w.symbol]) ?? n(r.price);
+            return `<tr class="align-top"><td class="py-2 pr-2 font-semibold">${esc(w.symbol)}${f.holdings.some((h) => h.symbol === w.symbol) ? ' <span class="rounded bg-brand-50 px-1 text-xs font-semibold text-brand-600">held</span>' : ''}</td>
+              <td class="px-2 text-right tnum">${price(live)}</td><td class="px-2 text-right tnum">${r.rsi_d !== undefined && r.rsi_d !== null ? Math.round(r.rsi_d) : '—'}</td>
+              <td class="px-2 text-right tnum">${r.sma50 && live ? `<span class="${tone(live - r.sma50)}">${pct((live / r.sma50 - 1) * 100, 1)}</span>` : '—'}</td>
+              <td class="px-2 text-ink-700">${esc(w.why || '')}</td><td class="px-2 text-ink-800">${esc(w.buy_trigger || '')}</td>
+              <td class="px-2 text-ink-700">${esc(w.planned_size || '')}</td><td class="pl-2 text-right text-ink-700">${w.horizon_days ? esc(tdays(w.horizon_days)) : ''}</td></tr>`; }).join('')}</tbody></table></div>`}
+    </div>`;
+  }).join('')}</div>`;
 }
 
 const TOOL = {robo_news: ['news', 'News'], robo_ticker_news: ['news', 'Ticker news'], robo_market_news: ['news', 'Web news'],
@@ -463,7 +580,7 @@ function activity() {
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-bold">${esc(f.label)}</span><span class="text-sm text-ink-500">${esc(fmtWhen(s.started_at))}</span>
         ${dec.policy ? '<span class="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-600">Wrote a new policy</span>' : ''}
-        ${dec.error ? `<span class="rounded-full bg-warn-50 px-2 py-0.5 text-xs font-semibold text-warn-700">${esc(dec.error)}</span>` : ''}
+        ${s.error || dec.error ? `<span class="rounded-full bg-warn-50 px-2 py-0.5 text-xs font-semibold text-warn-700" title="${esc(s.error || dec.error)}">This check failed: no answer from the model</span>` : ''}
         <span class="ml-auto flex items-center gap-3 text-xs text-ink-500 tnum">
           ${s.prompt_tokens !== null ? `<span title="Tokens read / written">${kTok(n(s.prompt_tokens))} in · ${kTok(n(s.completion_tokens))} out</span>` : ''}
           ${s.next_check_minutes ? `<span>next check in ${s.next_check_minutes >= 120 ? (s.next_check_minutes / 60).toFixed(s.next_check_minutes % 60 ? 1 : 0) + ' h' : s.next_check_minutes + ' min'}</span>` : ''}
@@ -471,17 +588,31 @@ function activity() {
         </span>
       </div>
       ${tools.length ? `<div class="mt-2 flex flex-wrap gap-1.5">${tools.map((t) => { const k = TOOL[t.tool] || ['doc', t.tool]; return `<span class="inline-flex items-center gap-1 rounded-md bg-ink-100 px-2 py-0.5 text-xs text-ink-700" title="${esc(t.tool)}">${icon(k[0], 'h-3.5 w-3.5 text-ink-500')}<span class="font-semibold">${k[1]}</span> ${esc(t.detail.slice(0, 60))}</span>`; }).join('')}</div>` : ''}
+      ${s.invested_pct !== null && s.invested_pct !== undefined ? `<div class="mt-2 flex flex-wrap items-center gap-1.5">
+          ${chip('Invested after this check', pct(n(s.invested_pct), 0).replace('+', ''))}
+          ${s.target_invested_pct !== null ? chip('Wants to be invested', pct(n(s.target_invested_pct), 0).replace('+', ''), '', 'bg-brand-50 text-brand-600') : ''}
+          ${s.watchlist ? chip('Watching', s.watchlist.length + ' ticker' + (s.watchlist.length === 1 ? '' : 's')) : ''}
+        </div>` : ''}
       ${s.market_view ? `<p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-800 ${more ? '' : 'clamp-3'}">${esc(s.market_view)}</p>` : ''}
-      ${tr.length ? `<div class="mt-2 divide-y divide-ink-100 rounded-lg bg-ink-50 px-3 text-sm">${tr.map((t) => `<div class="py-2">
+      ${tr.length ? `<div class="mt-2 divide-y divide-ink-100 rounded-lg bg-ink-50 px-3 text-sm">${tr.map((t) => { const p = obj(t.plan); return `<div class="py-2">
           <div class="flex flex-wrap items-center gap-x-2 tnum">
             <span class="inline-flex items-center gap-1 font-semibold ${t.status !== 'filled' ? 'text-ink-500 line-through' : t.side === 'buy' ? 'text-ok-700' : 'text-bad-700'}">${t.side.toUpperCase()} ${esc(n(t.quantity))} ${esc(t.symbol)}</span>
             ${t.status === 'filled' ? `<span class="text-ink-600">@ ${price(n(t.price))} = ${money(n(t.amount))}</span>${t.realized_pnl !== null ? `<span class="font-semibold ${tone(n(t.realized_pnl))}">realized ${signedMoney(n(t.realized_pnl), true)}</span>` : ''}`
               : `<span class="inline-flex items-center gap-1 rounded-full bg-bad-50 px-2 py-0.5 text-xs font-semibold text-bad-700">${icon('x', 'h-3 w-3')}Rejected: ${esc(t.reject_reason)}</span>`}
           </div>
-          ${more && t.reason ? `<p class="mt-0.5 text-ink-600">${esc(t.reason)}</p>` : ''}</div>`).join('')}</div>` : '<p class="mt-2 text-sm text-ink-500">No orders.</p>'}
+          ${p.thesis ? `<p class="mt-1 text-ink-800 ${more ? '' : 'clamp-3'}">${esc(p.thesis)}</p>` : t.reason ? `<p class="mt-0.5 text-ink-600">${esc(t.reason)}</p>` : ''}
+          ${Object.keys(p).length ? `<div class="mt-1.5 flex flex-wrap gap-1.5">${planChips(p, n(t.price), t.side)}</div>` : ''}
+          ${more && Object.keys(p).length ? planDetail(p, t.side) : ''}</div>`; }).join('')}</div>` : '<p class="mt-2 text-sm text-ink-500">No orders.</p>'}
+      ${more && s.next_check_reason ? `<div class="mt-2"><p class="text-xs font-bold uppercase tracking-wide text-ink-500">Why it picked its next check time</p><p class="text-sm text-ink-700">${esc(s.next_check_reason)}</p></div>` : ''}
+      ${more && (dec.holding_updates || []).length ? `<div class="mt-2"><p class="text-xs font-bold uppercase tracking-wide text-ink-500">Plan changes for holdings</p><ul class="mt-0.5 space-y-1 text-sm text-ink-700">${dec.holding_updates.map((u) => { const p = obj(u.plan); return `<li><span class="font-semibold">${esc(u.symbol)}</span>${(dec.holding_updates_applied || []).includes(u.symbol) ? '' : ' <span class="text-xs text-ink-400">(not held, ignored)</span>'}: ${['horizon_days', 'target', 'stop', 'invalidation', 'thesis'].filter((k) => p[k] !== undefined).map((k) => `${({horizon_days: 'hold', target: 'target', stop: 'stop', invalidation: 'wrong if', thesis: 'thesis'})[k]} ${esc(k === 'horizon_days' ? tdays(p[k]) : p[k])}`).join(' · ')}${p.why ? ` <span class="text-ink-500">(${esc(p.why)})</span>` : ''}</li>`; }).join('')}</ul></div>` : ''}
+      ${more && s.watchlist && s.watchlist.length ? `<div class="mt-2"><p class="text-xs font-bold uppercase tracking-wide text-ink-500">Its watchlist after this check</p><ul class="mt-0.5 space-y-0.5 text-sm text-ink-700">${s.watchlist.map((w) => `<li><span class="font-semibold">${esc(w.symbol)}</span>${w.buy_trigger ? ` <span class="text-ink-500">buy trigger:</span> ${esc(w.buy_trigger)}` : w.why ? `: ${esc(w.why)}` : ''}</li>`).join('')}</ul></div>` : ''}
+      ${more && S.readouts[s.id] ? `<div class="mt-3"><p class="mb-1 text-xs font-bold uppercase tracking-wide text-ink-500">The indicators it saw at this check</p>${readoutTable(S.readouts[s.id])}</div>` : ''}
       ${more && s.notes ? `<div class="mt-2"><p class="text-xs font-bold uppercase tracking-wide text-ink-500">Notes to itself</p><p class="whitespace-pre-line text-sm text-ink-700">${esc(s.notes)}</p></div>` : ''}
       ${more && dec.policy ? `<div class="mt-2"><p class="text-xs font-bold uppercase tracking-wide text-ink-500">The policy it wrote</p><p class="whitespace-pre-line text-sm text-ink-700">${esc(dec.policy)}</p></div>` : ''}
-      <button data-more="s${esc(s.id)}" class="mt-2 text-sm font-semibold text-brand-500 hover:underline">${more ? 'Show less' : 'Reasons, notes and more'}</button>
+      <div class="mt-2 flex flex-wrap gap-4">
+        <button data-more="s${esc(s.id)}" class="text-sm font-semibold text-brand-500 hover:underline">${more ? 'Show less' : 'Reasons, notes and more'}</button>
+        ${more && s.invested_pct !== null && s.invested_pct !== undefined && !S.readouts[s.id] ? `<button data-readout="${esc(s.id)}" class="text-sm font-semibold text-brand-500 hover:underline">What it saw: the indicators</button>` : ''}
+      </div>
     </li>`;
   }).join('')}</ol>`;
 }
@@ -495,14 +626,42 @@ function holdings() {
       <tbody class="divide-y divide-ink-100">${f.holdings.map((h) => `<tr>
         <td class="py-2 pr-2 font-semibold">${esc(h.symbol)}</td><td class="px-2 text-right">${h.quantity.toLocaleString()}</td><td class="px-2 text-right">${price(h.avg_cost)}</td><td class="px-2 text-right">${price(h.price)}</td>
         <td class="px-2 text-right ${tone(h.day_change)}">${pct(h.day_change)}</td><td class="px-2 text-right">${money(h.value)}</td><td class="px-2 text-right">${h.weight.toFixed(1)}%</td>
-        <td class="pl-2 text-right font-semibold ${tone(h.unrealized)}">${signedMoney(h.unrealized)} <span class="font-normal">(${pct(h.unrealized_pct)})</span></td></tr>`).join('')}
+        <td class="pl-2 text-right font-semibold ${tone(h.unrealized)}">${signedMoney(h.unrealized)} <span class="font-normal">(${pct(h.unrealized_pct)})</span></td></tr>
+        <tr class="!border-t-0"><td colspan="8" class="pb-3 font-sans">${holdingPlan(h)}</td></tr>`).join('')}
         <tr><td class="py-2 pr-2 font-semibold text-ink-600">Cash</td><td colspan="4"></td><td class="px-2 text-right">${money(f.cash)}</td><td class="px-2 text-right">${(f.cash / f.total * 100).toFixed(1)}%</td><td></td></tr>
       </tbody></table></div></div>`).join('')}</div>`;
+}
+
+function holdingPlan(h) {
+  const p = obj(h.plan);
+  if (!Object.keys(p).length) return '<p class="text-xs text-ink-400">No plan on record for this position.</p>';
+  const held = h.opened_at ? weekdaysBetween(etDate(h.opened_at), etDate(new Date().toISOString())) : null;
+  return `<div class="rounded-lg bg-ink-50 px-3 py-2">
+    ${p.thesis ? `<p class="clamp-3 text-sm text-ink-800">${esc(p.thesis)}</p>` : ''}
+    <div class="mt-1.5 flex flex-wrap gap-1.5">${planChips(p, h.price)}${held !== null && p.horizon_days ? chip('Held', `${held} of ${tdays(p.horizon_days)}`) : ''}</div>
+    ${planBar(p, h.price, h.avg_cost)}
+    ${p.updated_at ? `<p class="mt-1 text-xs text-ink-400">Plan last changed ${esc(fmtWhen(p.updated_at))}${p.why ? ': ' + esc(p.why) : ''}</p>` : ''}
+  </div>`;
+}
+
+// How much of each fund was invested after every check (solid), and how much it said it wanted (dots).
+function drawInvested() {
+  const el = document.getElementById('invested'); if (!el) return;
+  const {run, funds, sessions} = S.d, startDay = etDate(run.starts_at);
+  const ser = funds.map((f) => {
+    const pts = sessions.filter((s) => s.fund_id === f.id && s.finished_at && s.invested_pct !== null && s.invested_pct !== undefined)
+      .map((s) => ({x: xOf(s.started_at, startDay), y: n(s.invested_pct), t: s.started_at})).sort((a, b) => a.x - b.x);
+    return {name: shortLabel(f), full: f.label, color: f.color, pts};
+  }).filter((s) => s.pts.length);
+  if (!ser.length) { el.innerHTML = '<div class="grid h-full place-items-center rounded-xl bg-ink-50 text-sm text-ink-500">Fills in from the traders’ next checks.</div>'; return; }
+  ser.forEach((s) => { if (s.pts.length === 1) s.pts.push({...s.pts[0], x: s.pts[0].x + 30}); });
+  drawChart(el, ser, {ymin: 0, ymax: 100, fmt: (v) => Math.round(v) + '%'});
 }
 
 function behavior() {
   const fs = S.d.funds;
   const v = (f, k) => n((f.stats || {})[k]);
+  const planned = (f) => S.d.trades.filter((t) => t.fund_id === f.id && t.side === 'buy' && t.status === 'filled' && Object.keys(obj(t.plan)).length).map((t) => obj(t.plan));
   const toolCount = (f, name) => S.d.sessions.filter((s) => s.fund_id === f.id).reduce((a, s) => a + (s.tools || []).filter((t) => t.tool === name).length, 0);
   const rowsDef = [
     ['Activity', null],
@@ -517,6 +676,11 @@ function behavior() {
     ['Total traded', (f) => money(v(f, 'traded'))],
     ['Realized profit / loss', (f) => `<span class="${tone(v(f, 'realized'))}">${signedMoney(v(f, 'realized'))}</span>`],
     ['Cash right now', (f) => (f.cash / f.total * 100).toFixed(1) + '%'],
+    ['Wants to be invested (latest check)', (f) => { const s = S.d.sessions.find((x) => x.fund_id === f.id && x.finished_at && x.target_invested_pct !== null && x.target_invested_pct !== undefined); return s ? Math.round(n(s.target_invested_pct)) + '%' : '—'; }],
+    ['Average confidence on buys', (f) => { const c = planned(f).map((p) => n(p.confidence)).filter((x) => x !== null); return c.length ? Math.round(c.reduce((a, b) => a + b, 0) / c.length) : '—'; }],
+    ['Average planned holding period', (f) => { const c = planned(f).map((p) => n(p.horizon_days)).filter((x) => x !== null); return c.length ? tdays(Math.round(c.reduce((a, b) => a + b, 0) / c.length)) : '—'; }],
+    ['Buys with a stop / with a target', (f) => { const ps = planned(f); return ps.length ? `${ps.filter((p) => p.stop && !isNone(p.stop)).length} / ${ps.filter((p) => p.target && !isNone(p.target)).length} of ${ps.length}` : '—'; }],
+    ['Tickers on its watchlist', (f) => { const s = latestWatch(f); return s ? (s.watchlist || []).length : '—'; }],
     ['Positions right now', (f) => f.holdings.length],
     ['Research', null],
     ['Ticker news lookups', (f) => toolCount(f, 'robo_ticker_news') + toolCount(f, 'robo_news')],
@@ -530,7 +694,11 @@ function behavior() {
     ['Its policy', null],
     ['Times it wrote its policy', (f) => v(f, 'policy_versions') ?? 0],
   ];
-  return `<div class="overflow-x-auto"><table class="w-full text-sm tnum">
+  const lgd = fs.map((f) => `<span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full" style="background:${f.color}"></span>${esc(f.label)}</span>`).join('');
+  return `<div class="mb-6"><div class="flex flex-wrap items-center gap-x-5 gap-y-1"><h3 class="font-semibold">How much of the fund is invested</h3>
+      <div class="flex flex-wrap gap-4 text-sm text-ink-700">${lgd}</div><span class="ml-auto text-xs text-ink-400">After each check · market hours only</span></div>
+      <div id="invested" class="relative mt-2 h-[220px]"></div></div>
+    <div class="overflow-x-auto"><table class="w-full text-sm tnum">
       <thead><tr class="border-b border-ink-200"><th class="py-2 text-left"></th>${fs.map((f) => `<th class="px-3 py-2 text-right"><span class="inline-flex items-center gap-1.5 font-bold"><span class="h-2.5 w-2.5 rounded-full" style="background:${f.color}"></span>${esc(f.label)}</span></th>`).join('')}</tr></thead>
       <tbody>${rowsDef.map(([label, fn]) => fn ? `<tr class="border-b border-ink-100"><td class="py-2 text-ink-600">${label}</td>${fs.map((f) => `<td class="px-3 py-2 text-right font-semibold">${fn(f)}</td>`).join('')}</tr>`
         : `<tr><td colspan="${fs.length + 1}" class="pb-1 pt-4 text-xs font-bold uppercase tracking-wide text-brand-500">${label}</td></tr>`).join('')}</tbody></table></div>
@@ -546,6 +714,11 @@ document.addEventListener('click', async (ev) => {
   if (b.dataset.tab) { S.tab = b.dataset.tab; store.set('robo-tab', S.tab); renderTabs(); }
   else if (b.dataset.feed) { S.feed = b.dataset.feed; renderTabs(); }
   else if (b.dataset.more) { S.more.has(b.dataset.more) ? S.more.delete(b.dataset.more) : S.more.add(b.dataset.more); renderTabs(); }
+  else if (b.dataset.readout) {
+    b.disabled = true; b.textContent = 'Loading…';
+    try { S.readouts[b.dataset.readout] = (await api('GET', `/api/session/${encodeURIComponent(b.dataset.readout)}/readout`)).readout; renderTabs(); }
+    catch (e) { toast(e.message, 'bad'); b.disabled = false; }
+  }
   else if (b.dataset.day) {
     const d = b.dataset.day;
     if (b.dataset.open === 'true') { S.open.delete(d); S.open.add('closed:' + d); } else { S.open.add(d); S.open.delete('closed:' + d); }
@@ -581,7 +754,7 @@ document.getElementById('run-form').addEventListener('submit', async (ev) => {
   } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
   finally { btn.disabled = false; btn.textContent = 'Start the run'; }
 });
-window.addEventListener('resize', () => { if (S.d) renderChart(); });
+window.addEventListener('resize', () => { if (S.d) { renderChart(); drawInvested(); } });
 
 (async () => {
   try { await loadRuns(); await refresh(); } catch (e) { toast(e.message, 'bad'); }

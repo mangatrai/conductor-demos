@@ -48,6 +48,23 @@ var U = (function () {
     }
     return null;
   }
-  return { parseJson: parseJson, num: num, arr: arr, keys: keys, round: round, money: money, price: price, pct: pct,
+  // Deep plain copy: values from an earlier task (or a parsed answer) may be host objects that JSON.stringify drops.
+  function plain(x, depth) {
+    depth = depth || 0;
+    if (x === null || x === undefined || depth > 8) return null;
+    var t = typeof x;
+    if (t === "string" || t === "number" || t === "boolean") return x;
+    if (t === "function") return null;
+    if (typeof x.length === "number") { var a = []; for (var i = 0; i < x.length; i++) a.push(plain(x[i], depth + 1)); return a; }
+    var o = {}; for (var k in x) o[k] = plain(x[k], depth + 1); return o;
+  }
+  // Text field from a model answer: strings as is, numbers as text, lists joined; empty -> null.
+  function text(x) {
+    if (x === null || x === undefined) return null;
+    if (typeof x === "object") { var p = plain(x); x = typeof p.length === "number" ? p.join("; ") : JSON.stringify(p); }
+    var s = String(x).trim();
+    return s ? s : null;
+  }
+  return { parseJson: parseJson, plain: plain, text: text, num: num, arr: arr, keys: keys, round: round, money: money, price: price, pct: pct,
            big: big, closes: closes, lastTime: lastTime, rows: rows };
 })();

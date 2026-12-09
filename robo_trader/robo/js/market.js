@@ -56,14 +56,15 @@ var MKT = (function () {
   // No check in the first 15 minutes after the open (9:30): the first check of a day is at 9:45 ET.
   var FIRST_CHECK_MS = 15 * 60000;
   // First moment >= ms when a check may run: inside regular hours, at least
-  // 15 minutes after the open and 2 minutes before the close.
+  // 15 minutes after the open and up to 5 minutes before the close.
   function nextCheckTime(ms) {
     var t = ms;
     for (var i = 0; i < 15; i++) {
       var s = session(t);
       if (s) {
         if (t < s.open + FIRST_CHECK_MS) return s.open + FIRST_CHECK_MS;
-        if (t < s.close - 120000) return t;
+        if (t < s.close - 300000) return t;
+        if (t <= s.close) return s.close - 300000;   // asked for the last minutes of the day: the last check is 5 min before the close
       }
       var p = et(t);
       t = etToUtc(p.y, p.m, p.d, 0, 0) + 36 * 3600000;   // some time on the next ET day

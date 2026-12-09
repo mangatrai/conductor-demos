@@ -1,5 +1,5 @@
 // The data for one check, as text sections. The wording around them lives in the
-// Orkes AI Prompt "robo_trader_instructions" (variables: clock, fund, history, policy, notes, trades, screen).
+// Orkes AI Prompt "robo_trader_instructions" (variables: clock, fund, history, reviews, policy, notes, trades, screen).
 // Inputs: db (Neon results from the load step), screen (output of screen.js)
 (function () {
   var now = Date.now();
@@ -54,8 +54,17 @@
 
   // notes
   var notes = past.map(function (p) {
+    if (p.error) {   // the model gave no usable answer: say so, don't pretend it chose the retry
+      return "- " + MKT.fmt(Date.parse(p.started_at)) + ": This check failed: " + p.error +
+             " No orders were placed; the next check was scheduled " + (p.next_check_minutes || 15) + " min later.";
+    }
     return "- " + MKT.fmt(Date.parse(p.started_at)) + ": " + (p.notes || "") +
            (p.next_check_minutes ? " (you asked to check again in " + p.next_check_minutes + " min)" : "");
+  });
+
+  // notes from the daily reviews (note_to_trader), newest first
+  var reviews = U.rows($.db, 7).map(function (r) {
+    return "- " + MKT.fmt(Date.parse(r.trading_day + "T21:00:00Z")).replace(/, \d{4} \d\d:\d\d ET$/, "") + ": " + r.note_to_trader;
   });
 
   // trades
@@ -73,6 +82,7 @@
     clock: clock.join(" "),
     fund: f.join("\n"),
     history: hist.length ? hist.join("\n") : "No market close yet.",
+    reviews: reviews.length ? reviews.join("\n") : "No review notes yet.",
     policy: fund.policy ? fund.policy : "You have not written a policy yet.",
     notes: notes.length ? notes.join("\n") : "None. This is your first check.",
     trades: tr.length ? tr.join("\n") : "None yet.",

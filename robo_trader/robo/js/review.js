@@ -82,7 +82,10 @@
     var dec = c.decision || {}; if (typeof dec === "string") { try { dec = JSON.parse(dec); } catch (e) { dec = {}; } }
     var orders = U.arr(dec.orders).filter(function (o) { return o && o.symbol; })
                   .map(function (o) { return o.side + " " + o.quantity + " " + o.symbol; });
-    return "- " + MKT.fmt(Date.parse(c.started_at)).replace(/^.*, \d{4} /, "") + ": " +
+    var when = "- " + MKT.fmt(Date.parse(c.started_at)).replace(/^.*, \d{4} /, "") + ": ";
+    var err = c.error || dec.error;
+    if (err) return when + "this check failed: " + err + " No orders were placed and you gave no view at this check.";
+    return when +
            (orders.length ? orders.join(", ") : "no orders") + ". Your view then: " +
            String(c.market_view || "").substring(0, 600);
   });
