@@ -6,7 +6,7 @@ robo_trading_session  one check: load the fund, build the market screen, ask the
 robo_daily_review     after each close: the day's numbers, then the model's own review of its day
 """
 from . import config
-from .tasks import http_get, inline, inline_expr, iso, q, screener, sql
+from .tasks import http_get, inline, iso, q, screener, sql
 
 Y = config.YAHOO
 OWNER = "demo@example.com"
@@ -145,17 +145,29 @@ def daily_review() -> dict:
               WHERE fund_id = $1 AND finished_at IS NOT NULL AND {on_day % 'started_at'} ORDER BY id""", fid, day),
         q("""SELECT trading_day::text AS trading_day, close_value FROM daily_reviews
              WHERE fund_id = $1 AND trading_day < $2::date ORDER BY trading_day DESC LIMIT 1""", fid, day),
+        # 5: filled trades in the dividend window; 6: dividends already paid in it (owner-only, see dividends.js)
+        q(f"""SELECT {iso('executed_at')}, side, symbol, quantity FROM trades
+              WHERE fund_id = $1 AND status = 'filled'
+              AND executed_at >= (($2::date - {config.DIVIDEND_LOOKBACK_DAYS})::timestamp AT TIME ZONE 'America/New_York')
+              ORDER BY id""", fid, day),
+        q(f"""SELECT symbol, ex_date::text AS ex_date FROM dividends
+              WHERE fund_id = $1 AND ex_date >= $2::date - {config.DIVIDEND_LOOKBACK_DAYS}""", fid, day),
     ])
     rows = "${load.output.response.body.results"
-    plan = inline_expr("plan", """(function () {
-        var s = {"%5EGSPC": 1, "%5EIXIC": 1};
-        U.arr($.positions).forEach(function (p) { s[p.symbol] = 1; });
-        U.arr($.trades).forEach(function (t) { if (t.status === "filled") s[t.symbol] = 1; });
-        return {symbols: U.keys(s).join(",")};
-    })()""", positions=rows + "[1].rows}", trades=rows + "[2].rows}")
+    plan = inline("plan", ["util", "review_plan"], positions=rows + "[1].rows}", trades=rows + "[2].rows}",
+                  recent=rows + "[5].rows}", yahoo=Y)
+    # One Yahoo chart call per symbol (events=div), all in parallel; each is optional, so a Yahoo failure
+    # only skips that dividend until a later review catches it.
+    divs = {"name": "dividends", "taskReferenceName": "dividends", "type": "FORK_JOIN_DYNAMIC",
+            "inputParameters": {"dynamicTasks": "${plan.output.result.tasks}",
+                                "dynamicTasksInput": "${plan.output.result.inputs}"},
+            "dynamicForkTasksParam": "dynamicTasks", "dynamicForkTasksInputParamName": "dynamicTasksInput"}
+    divs_join = {"name": "dividends_join", "taskReferenceName": "dividends_join", "type": "JOIN"}
     quotes = http_get("quotes", f"{Y}/v8/finance/spark?symbols=${{plan.output.result.symbols}}&range=5d&interval=1d")
-    facts = inline("facts", ["util", "market", "review"], db=rows + "}",
-                   quotes="${quotes.output.response.body}", day=day, fund_id=fid)
+    facts = inline("facts", ["util", "market", "dividends", "review"], db=rows + "}",
+                   quotes="${quotes.output.response.body}", day=day, fund_id=fid,
+                   dividends="${dividends_join.output}", dividend_map="${plan.output.result.map}",
+                   lookback_days=config.DIVIDEND_LOOKBACK_DAYS)
     save_close = sql("save_close", "${facts.output.result.queries}")
     llm = {"name": "review_llm", "taskReferenceName": "llm", "type": "LLM_CHAT_COMPLETE", "optional": True,
            "taskDefinition": {"name": "review_llm", "retryCount": 2, "retryLogic": "LINEAR_BACKOFF",
@@ -173,7 +185,7 @@ def daily_review() -> dict:
     save_review = sql("save_review", "${parse.output.result.queries}")
     return _wf(config.WF_REVIEW,
                "End of a trading day for one fund: the day's numbers, then the model's own review of its day.",
-               [load, plan, quotes, facts, save_close, llm, parse, save_review],
+               [load, plan, divs, divs_join, quotes, facts, save_close, llm, parse, save_review],
                inputParameters=["fund_id", "day"],
                outputParameters={"close_value": "${facts.output.result.close_value}",
                                  "goal_status": "${parse.output.result.goal_status}",

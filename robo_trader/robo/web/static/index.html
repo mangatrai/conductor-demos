@@ -185,6 +185,7 @@ function renderRunBar() {
   const {run, indexes: ix} = S.d, days = runDays(run);
   const spx = ix.spx && ix.spx_start ? (ix.spx / ix.spx_start - 1) * 100 : null;
   const ndx = ix.ndx && ix.ndx_start ? (ix.ndx / ix.ndx_start - 1) * 100 : null;
+  const spxtr = ix.spxtr && ix.spxtr_start ? (ix.spxtr / ix.spxtr_start - 1) * 100 : null;
   document.getElementById('run-bar').innerHTML = `<div class="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-ink-200">
     <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
       <div class="min-w-0 flex-1">
@@ -193,7 +194,7 @@ function renderRunBar() {
         <p class="mt-1 text-sm text-ink-500">${money(run.starting_cash)} each · started ${esc(fmtDate(run.starts_at))} · ends ${esc(fmtDate(run.ends_at))}</p>
       </div>
       <div class="flex gap-6 text-sm">
-        ${[['S&P 500', ix.spx, spx], ['NASDAQ', ix.ndx, ndx]].map(([name, lvl, ch]) => `<div>
+        ${[['S&P 500', ix.spx, spx], ...(ix.spxtr_start ? [['S&P 500 with dividends', ix.spxtr, spxtr]] : []), ['NASDAQ', ix.ndx, ndx]].map(([name, lvl, ch]) => `<div>
           <p class="text-ink-500">${name} since start</p>
           <p class="text-lg font-semibold tnum ${tone(ch)}">${pct(ch)}</p>
           <p class="text-xs text-ink-400 tnum">${lvl ? lvl.toLocaleString('en-US', {maximumFractionDigits: 2}) : '—'}</p></div>`).join('')}
@@ -225,6 +226,7 @@ function renderFunds() {
   const {run, funds, indexes: ix} = S.d;
   const spx = ix.spx && ix.spx_start ? (ix.spx / ix.spx_start - 1) * 100 : null;
   const ndx = ix.ndx && ix.ndx_start ? (ix.ndx / ix.ndx_start - 1) * 100 : null;
+  const spxtr = ix.spxtr && ix.spxtr_start ? (ix.spxtr / ix.spxtr_start - 1) * 100 : null;
   const best = Math.max(...funds.map((f) => f.total));
   document.getElementById('fund-cards').innerHTML = funds.map((f) => {
     const ret = (f.total / run.starting_cash - 1) * 100, st = fundState(f), s = f.stats || {};
@@ -249,7 +251,9 @@ function renderFunds() {
           <div><p class="text-4xl font-bold tnum">${money(f.total)}</p>
             <p class="text-sm font-semibold tnum ${tone(ret)}">${pct(ret)} <span class="font-normal text-ink-500">since start (${signedMoney(f.total - run.starting_cash)})</span></p></div>
           <div class="text-sm tnum"><p><span class="text-ink-500">vs S&P 500</span> <span class="font-semibold ${tone(spx === null ? null : ret - spx)}">${spx === null ? '—' : pts(ret - spx)}</span></p>
-            <p><span class="text-ink-500">vs NASDAQ</span> <span class="font-semibold ${tone(ndx === null ? null : ret - ndx)}">${ndx === null ? '—' : pts(ret - ndx)}</span></p></div>
+            ${spxtr === null ? '' : `<p><span class="text-ink-500">vs S&P 500 with dividends</span> <span class="font-semibold ${tone(ret - spxtr)}">${pts(ret - spxtr)}</span></p>`}
+            <p><span class="text-ink-500">vs NASDAQ</span> <span class="font-semibold ${tone(ndx === null ? null : ret - ndx)}">${ndx === null ? '—' : pts(ret - ndx)}</span></p>
+            <p><span class="text-ink-500">Dividends received</span> <span class="font-semibold">${money(s.dividends || 0)}</span></p></div>
         </div>
         <div class="mt-4 grid grid-cols-3 gap-3 border-t border-ink-100 pt-4 text-sm sm:grid-cols-5">
           ${stat(isMarketOpen() ? 'Today' : 'Last session', `<span class="${tone(f.day_pnl)}">${signedMoney(f.day_pnl)}</span>`, pct(dayPct))}
@@ -433,9 +437,9 @@ function reviewCard(f, r) {
       ${r.execution_id ? `<a href="${esc(S.d.ui)}/execution/${esc(r.execution_id)}" target="_blank" rel="noopener" class="ml-auto flex items-center gap-1 text-xs font-semibold text-brand-500 hover:underline">Review in Orkes ${icon('external', 'h-3.5 w-3.5')}</a>` : ''}
     </div>
     <div class="mt-2 grid grid-cols-3 gap-2 text-sm tnum">
-      <div><p class="text-xs text-ink-500">Close</p><p class="font-semibold">${money(n(r.close_value))}</p></div>
+      <div><p class="text-xs text-ink-500">Close</p><p class="font-semibold">${money(n(r.close_value))}</p>${n(r.dividends) ? `<p class="text-xs text-ink-400">incl. ${money(n(r.dividends))} dividends</p>` : ''}</div>
       <div><p class="text-xs text-ink-500">Day</p><p class="font-semibold ${tone(dr)}">${pct(dr)}</p><p class="text-xs text-ink-400">${sp === null || dr === null ? '' : pts(dr - sp) + ' vs S&P'}</p></div>
-      <div><p class="text-xs text-ink-500">Since start</p><p class="font-semibold ${tone(n(r.total_return))}">${pct(n(r.total_return))}</p><p class="text-xs text-ink-400">${n(r.spx_total) === null ? '' : pts(n(r.total_return) - n(r.spx_total)) + ' vs S&P'}</p></div>
+      <div><p class="text-xs text-ink-500">Since start</p><p class="font-semibold ${tone(n(r.total_return))}">${pct(n(r.total_return))}</p><p class="text-xs text-ink-400">${n(r.spx_total) === null ? '' : pts(n(r.total_return) - n(r.spx_total)) + ' vs S&P'}</p>${n(r.spxtr_total) === null ? '' : `<p class="text-xs text-ink-400">${pts(n(r.total_return) - n(r.spxtr_total))} vs S&P with div.</p>`}</div>
     </div>
     <div class="mt-3 space-y-3">
       ${r.review_error ? `<p class="rounded-lg bg-warn-50 px-3 py-2 text-sm text-warn-700">The model’s review is missing for this day (${esc(r.review_error)}). The numbers above are complete.</p>` : ''}

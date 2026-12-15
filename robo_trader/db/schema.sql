@@ -140,3 +140,23 @@ ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS next_check_reason text;
 ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS readout jsonb;              -- indicator values per ticker, as shown to the model
 ALTER TABLE sessions      ADD COLUMN IF NOT EXISTS error text;                 -- set when the model gave no usable answer
 ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS note_to_trader text;
+
+-- Dividends (2026-12-15): paid into cash after the close, for shares held at the close before the ex-date.
+-- Owner-only: the trader is not told (it only sees its cash). Also the S&P 500 total-return index (^SP500TR),
+-- the fair benchmark once dividends are paid; recorded by the daily review, shown on the dashboard only.
+CREATE TABLE IF NOT EXISTS dividends (
+    fund_id     text NOT NULL REFERENCES funds(id),
+    symbol      text NOT NULL,
+    ex_date     date NOT NULL,
+    shares      numeric(18,6) NOT NULL,          -- held at the close before the ex-date
+    per_share   numeric(14,6) NOT NULL,
+    amount      numeric(14,2) NOT NULL,
+    trading_day date NOT NULL,                   -- the daily review that paid it
+    credited_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (fund_id, symbol, ex_date)
+);
+ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS dividends numeric(14,2);   -- paid at this review
+ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS spxtr numeric(12,2);
+ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS spxtr_day numeric(10,4);
+ALTER TABLE daily_reviews ADD COLUMN IF NOT EXISTS spxtr_total numeric(10,4);
+ALTER TABLE snapshots     ADD COLUMN IF NOT EXISTS spxtr numeric(12,2);

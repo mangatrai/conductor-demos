@@ -8,7 +8,7 @@ import sys
 
 from . import db, orkes
 
-TABLES = ("daily_reviews", "trades", "snapshots", "positions", "sessions")   # children first
+TABLES = ("dividends", "daily_reviews", "trades", "snapshots", "positions", "sessions")   # children first
 
 
 def runs() -> None:

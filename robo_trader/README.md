@@ -79,7 +79,10 @@ deliberately neutral. It states the goal, the account rules and the tools, and n
    - the S&P 500 and NASDAQ moves
    - every trade valued at the close, and holdings at the close
    
-   These numbers are saved first.
+   These numbers are saved first. Dividends are paid into cash at this step: for every dividend whose ex-date
+   falls in the last 14 days (from the run's first day), the shares held at the close before the ex-date times the
+   amount per share. Each dividend is paid once. The trader isn't told; it only sees its cash. The dashboard shows
+   the dividends received and also measures each fund against the S&P 500 with dividends reinvested (`^SP500TR`).
 2. It asks the same model to review its day, using the AI Prompt `robo_trader_daily_review`. The review covers what
    it decided, how that worked out, its own judgment, where the fund stands against the goal (ahead, on track or
    behind), what it plans next, and a short note to itself for its next checks.
@@ -177,7 +180,8 @@ six-month one. If everything looks right, keep it as the real run. If something 
   change without notice.
 - Orders fill at the last price Yahoo reports, with no spread or slippage. Only long positions in whole shares are
   possible: buying with cash and selling what the fund holds.
-- Splits and dividends aren't applied to positions.
+- Splits aren't applied to positions. Dividends are paid at the close of the ex-date (in real life they arrive on
+  the pay date), and cash earns no interest.
 - The NYSE holiday list in `robo/js/market.js` covers 2026 and 2027. Extend it for later runs.
 
 ## Project layout

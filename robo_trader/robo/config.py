@@ -65,6 +65,7 @@ REVIEW_VARIABLES = ("day", "fund", "today", "checks", "trades", "holdings")
 HISTORY_DAYS = 10         # recent closes shown to the trader at each check
 REVIEW_NOTES = 5          # recent review notes (note_to_trader) shown to the trader at each check
 WATCHLIST_MAX = 15        # tickers on a trader's watchlist that get a technical readout
+DIVIDEND_LOOKBACK_DAYS = 14   # the daily review pays dividends with an ex-date this far back (catches missed reviews)
 
 MIN_CHECK_MINUTES = 5      # shortest gap between two checks
 AGENT_MAX_TURNS = 20       # LLM turns per check (each tool round is one turn)

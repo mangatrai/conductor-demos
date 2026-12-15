@@ -50,7 +50,7 @@ _price_lock = threading.Lock()
 
 def live_prices(symbols: set) -> dict:
     """Last price and previous close per symbol (Yahoo spark), cached for 30 seconds."""
-    symbols = set(symbols) | {"^GSPC", "^IXIC"}
+    symbols = set(symbols) | {"^GSPC", "^IXIC", "^SP500TR"}
     with _price_lock:
         if symbols <= _prices["symbols"] and time.time() - _prices["at"] < 30:
             return _prices["data"]
@@ -177,7 +177,8 @@ def _query_run(rid: str):
         (f"""SELECT fund_id, trading_day::text AS trading_day, open_value, close_value, cash, holdings_value,
              day_return, total_return, spx, ndx, spx_day, ndx_day, spx_total, ndx_total, checks, trades_filled,
              trades_rejected, facts, summary, outcomes, self_assessment, goal_status, goal_assessment, next_steps,
-             note_to_trader, review_error, prompt_tokens, completion_tokens, execution_id
+             note_to_trader, review_error, prompt_tokens, completion_tokens, execution_id,
+             dividends, spxtr_day, spxtr_total
              FROM daily_reviews WHERE fund_id IN ({fsub}) ORDER BY trading_day DESC, fund_id""", [rid]),
         (f"""SELECT f.id AS fund_id,
                (SELECT count(*) FROM sessions s WHERE s.fund_id = f.id AND s.finished_at IS NOT NULL) AS checks,
@@ -198,6 +199,7 @@ def _query_run(rid: str):
                (SELECT sum(t.amount) FROM trades t WHERE t.fund_id = f.id AND t.status = 'filled') AS traded,
                (SELECT sum(t.realized_pnl) FROM trades t WHERE t.fund_id = f.id AND t.status = 'filled') AS realized,
                (SELECT count(*) FROM daily_reviews d WHERE d.fund_id = f.id) AS trading_days,
+               (SELECT coalesce(sum(v.amount), 0) FROM dividends v WHERE v.fund_id = f.id) AS dividends,
                (SELECT to_char(max(s.started_at) FILTER (WHERE s.decision->>'policy' IS NOT NULL) AT TIME ZONE 'UTC',
                        'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM sessions s
                   WHERE s.fund_id = f.id) AS policy_changed_at,
@@ -269,7 +271,9 @@ def run(rid: str, fresh: bool = False):
     return {
         "run": {**r, "starting_cash": float(r["starting_cash"])},
         "indexes": {"spx": spx, "ndx": ndx, "spx_start": bench.get("^GSPC"), "ndx_start": bench.get("^IXIC"),
-                    "spx_prev": (px.get("^GSPC") or {}).get("prev"), "ndx_prev": (px.get("^IXIC") or {}).get("prev")},
+                    "spx_prev": (px.get("^GSPC") or {}).get("prev"), "ndx_prev": (px.get("^IXIC") or {}).get("prev"),
+                    # S&P 500 with dividends reinvested: the fair benchmark now that holdings pay dividends
+                    "spxtr": (px.get("^SP500TR") or {}).get("price"), "spxtr_start": bench.get("^SP500TR")},
         "funds": out_funds,
         "series": [{"fund_id": s["fund_id"], "t": s["taken_at"], "v": float(s["total_value"]),
                     "spx": num(s["spx"]), "ndx": num(s["ndx"])} for s in snaps],
