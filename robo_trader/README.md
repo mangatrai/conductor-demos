@@ -169,6 +169,11 @@ python -m robo.admin runs                  # runs, their funds and activity
 python -m robo.admin delete-run <run_id>   # stops the run's workflows, then deletes all of its data
 ```
 
+**Archive.** `python -m robo.archive` copies the Orkes executions behind every check and daily review (the exact
+model input and output, the market data, the booking) to `research/archive/`, before Orkes's execution retention
+removes them. It only reads Orkes and the database, makes no LLM calls, and saves only what isn't saved yet, so it
+is safe to run daily from a scheduler (cron or launchd).
+
 **Try it before a long run.** Start the run with the real goal and end date, and watch it for a few days.
 The models plan for the time they are given, so a run with a one-week end date behaves differently from a
 six-month one. If everything looks right, keep it as the real run. If something needs changing, delete it with
@@ -197,6 +202,7 @@ robo_trader/
 │   ├── js/                          the INLINE scripts: market clock, screen, prompt data, orders, reviews
 │   ├── register.py                  registers everything in Orkes
 │   ├── new_run.py, admin.py, check.py
+│   ├── archive.py                   copies check and review executions from Orkes to local files
 │   ├── db.py, orkes.py              Neon (HTTPS) and Orkes (REST) helpers
 │   └── web/                         the dashboard (FastAPI + one page)
 └── requirements.txt
