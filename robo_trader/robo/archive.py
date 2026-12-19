@@ -20,6 +20,8 @@ import json
 import os
 import pathlib
 
+import requests
+
 from . import db, orkes
 
 ARCHIVE = pathlib.Path(__file__).resolve().parents[1] / "research" / "archive"
@@ -80,11 +82,24 @@ def llm_calls(ex: dict, kind: str, fund: str, key: str) -> list[dict]:
     return out
 
 
-def archive_checks(stats: dict) -> None:
-    rows = db.rows("""SELECT s.id, s.fund_id, f.run_id, s.agent_execution_id FROM sessions s
-                      JOIN funds f ON f.id = s.fund_id
-                      WHERE s.finished_at IS NOT NULL AND s.agent_execution_id IS NOT NULL
-                      ORDER BY s.id""")
+CHECKS_SQL = """SELECT s.id, s.fund_id, f.run_id, s.agent_execution_id FROM sessions s
+                JOIN funds f ON f.id = s.fund_id
+                WHERE s.finished_at IS NOT NULL AND s.agent_execution_id IS NOT NULL
+                ORDER BY s.id"""
+REVIEWS_SQL = """SELECT r.fund_id, f.run_id, r.trading_day::text AS day, r.execution_id
+                 FROM daily_reviews r JOIN funds f ON f.id = r.fund_id
+                 WHERE r.execution_id IS NOT NULL ORDER BY r.trading_day, r.fund_id"""
+
+
+def db_rows(query: str) -> list[dict]:
+    """db.rows, tried once more if the connection was dropped (Neon closes idle ones)."""
+    try:
+        return db.rows(query)
+    except requests.ConnectionError:
+        return db.rows(query)
+
+
+def archive_checks(rows: list[dict], stats: dict) -> None:
     for s in rows:
         run, fund = s["run_id"], s["fund_id"]
         folder = ARCHIVE / run / fund[len(run) + 1:] / "checks"
@@ -114,10 +129,7 @@ def archive_checks(stats: dict) -> None:
             stats["errors"].append(f"check {s['id']} ({fund}): {e}")
 
 
-def archive_reviews(stats: dict) -> None:
-    rows = db.rows("""SELECT r.fund_id, f.run_id, r.trading_day::text AS day, r.execution_id
-                      FROM daily_reviews r JOIN funds f ON f.id = r.fund_id
-                      WHERE r.execution_id IS NOT NULL ORDER BY r.trading_day, r.fund_id""")
+def archive_reviews(rows: list[dict], stats: dict) -> None:
     for r in rows:
         run, fund = r["run_id"], r["fund_id"]
         path = ARCHIVE / run / fund[len(run) + 1:] / "reviews" / f"{r['day']}.json.gz"
@@ -137,17 +149,25 @@ def archive_reviews(stats: dict) -> None:
 
 def main() -> int:
     ARCHIVE.mkdir(parents=True, exist_ok=True)
-    print(f"[{now()}] archive start")
+    print(f"[{now()}] archive start", flush=True)
     stats = {"checks": 0, "reviews": 0, "missing": [], "errors": []}
     try:
         version = orkes.ok(orkes.api("GET", "/version"), "server version").text.strip()
         append("server_versions.jsonl", [{"checked_at": now(), "version": version}])
     except Exception as e:
         stats["errors"].append(f"server version: {e}")
-    archive_checks(stats)
-    archive_reviews(stats)
+    # Both lists are read first: copying the checks takes minutes, and the database drops the
+    # connection in the meantime.
+    try:
+        checks, reviews = db_rows(CHECKS_SQL), db_rows(REVIEWS_SQL)
+    except Exception as e:
+        print(f"[{now()}] could not read the database: {e}", flush=True)
+        return 1
+    archive_checks(checks, stats)
+    archive_reviews(reviews, stats)
     print(f"[{now()}] saved {stats['checks']} checks, {stats['reviews']} reviews; "
-          f"not available (gone or still running): {len(stats['missing'])}; errors: {len(stats['errors'])}")
+          f"not available (gone or still running): {len(stats['missing'])}; errors: {len(stats['errors'])}",
+          flush=True)
     for line in stats["missing"] + stats["errors"]:
         print("  " + line)
     return 1 if stats["errors"] else 0
