@@ -1,5 +1,15 @@
 # Maestro Launch Control
 
+**What happens when you give Claude free will to build anything, using Conductor?**
+
+This demo is the result: Claude's free will, plus what it knows about me. This was the whole prompt:
+
+> why don't you use my tokens and build, create, develop, make whatever you want? only condition it should use orkes conductor. rest you do whatever. so keep the assets as another demo folder in this repo.
+
+Claude chose the idea, a rocket launch, and built it. After playing it, I asked for a few changes, such as being able to fix a failed engine and carry on.
+
+## What it is
+
 A rocket launch you can sabotage. [Orkes Conductor](https://orkes.io) runs the mission, from the weather check to orbit, and a crew of six programs does the work. Every one of them has an **Unplug** button that stops it with a real `kill -9`.
 
 Unplug the flight computer while it is flying the rocket. About five seconds later the other one takes over from the last recorded state, and the flight ends exactly as it would have without you.
