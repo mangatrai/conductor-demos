@@ -4,9 +4,9 @@
 
 This demo is the result: Claude's free will, plus what it knows about me. This was the whole prompt:
 
-> why don't you use my tokens and build, create, develop, make whatever you want? only condition it should use orkes conductor. rest you do whatever. so keep the assets as another demo folder in this repo.
+> why don't you use my tokens and build, create, develop, make whatever you want? only condition it should use orkes conductor. rest you do whatever.
 
-Claude chose the idea, a rocket launch, and built it. After playing it, I asked for a few changes, such as being able to fix a failed engine and carry on.
+Claude chose the idea, a rocket launch, and built it. 
 
 ## What it is
 
@@ -74,7 +74,13 @@ This installs what is needed into a virtual environment, checks the connection, 
 A mission takes about a minute and a half.
 
 1. Click **Start the mission**. Orkes checks the weather at six real launch sites, picks one, tries eight ways up, and fills the tanks.
+
+   ![The page before launch: your crew on the left, the rocket in the middle, and the mission settings on the right](docs/setup.png)
+
 2. When everyone is ready, the panel on the right asks you. Click **Launch**.
+
+   ![Every station says go, and the mission waits for you to click Launch](docs/question.png)
+
 3. On the way up, look at **Your crew** on the left. One flight computer says *Flying the rocket now*. Click **Unplug** next to it.
 4. The line under the clock says *No signal from the rocket*. After about five seconds the other computer has it, and the flight goes on.
 5. At the end, click **Mission in Orkes** or **Flight in Orkes** at the top right, to see the same mission as a workflow.
@@ -99,11 +105,15 @@ Each one shows something that Orkes does for you.
 **See:** the other computer takes over in about five seconds. Nothing is flown twice or skipped. If nothing seems to happen, the computer had just finished its 20 seconds, and the other one simply took the next. Plug it in and try again.
 **In Orkes:** the task `fly_boost` or `fly_orbit` has two attempts. The first one timed out, and the second was done by another worker.
 
+![Flight computer A is unplugged, and flight computer B took over after 4.7 seconds](docs/takeover.png)
+
 ### 2. Unplug both flight computers
 
 **Do:** unplug both. Wait as long as you like, then plug one back in.
 **See:** the rocket freezes where Orkes last recorded it, and then flies on from there.
 **In Orkes:** the task stays *Scheduled* until a worker asks for it. The state of the rocket is in the workflow's variables.
+
+![Both flight computers are unplugged, and the rocket waits at T+3:47](docs/waiting.png)
 
 ### 3. Unplug Recovery
 
