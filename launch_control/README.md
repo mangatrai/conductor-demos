@@ -8,6 +8,10 @@ This demo is the result: Claude's free will, plus what it knows about me. This w
 
 Claude chose the idea, a rocket launch, and built it. 
 
+[![Watch the video: a rocket launch you can sabotage](docs/video.png)](https://youtu.be/nUejrRI9C_o)
+
+**[Watch it on YouTube](https://youtu.be/nUejrRI9C_o)** (2 min 30)
+
 ## What it is
 
 A rocket launch you can sabotage. [Orkes Conductor](https://orkes.io) runs the mission, from the weather check to orbit, and a crew of six programs does the work. Every one of them has an **Unplug** button that stops it with a real `kill -9`.
