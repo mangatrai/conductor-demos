@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro Launch Control</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M16 5c4 3 5 8 5 12l3 4v4l-5-2h-6l-5 2v-4l3-4c0-4 1-9 5-12z' fill='white'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#0b0d1d;--panel:#12152a;--raised:#1a1e38;--line:#262b4a;--text:#eceefb;--soft:#a9afcf;--faint:#7d84a8;
+  --brand:#6366f1;--brand-text:#a5a8ff;--a:#6d7cf5;--b:#17a08c;--r:#d97a2b;--good:#3ecf8e;--warn:#f0b429;--bad:#f2647a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;min-height:100vh}
+h1,h2,h3,p{margin:0}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--brand-text);text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--brand-text);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+.mark{width:34px;height:34px;border-radius:8px;background:#4f46e5;display:grid;place-items:center;flex:none}
+header h1{font-size:16px;font-weight:700;line-height:1.2}
+header .sub{color:var(--soft);font-size:12.5px}
+.steps{display:flex;gap:4px;margin:0 auto;padding:0;list-style:none}
+.steps li{padding:5px 11px;border-radius:999px;color:var(--faint);font-size:12.5px;white-space:nowrap}
+.steps li.past{color:var(--soft)}
+.steps li.now{background:var(--brand);color:#fff;font-weight:600}
+header .links{display:flex;gap:14px;font-size:13px;white-space:nowrap}
+
+main{flex:1;min-height:0;display:grid;grid-template-columns:270px minmax(0,1fr) 330px;gap:12px;padding:12px}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:14px;font-weight:650}
+.hint{color:var(--soft);font-size:12.5px}
+
+.console{padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:10px 1fr auto;gap:2px 10px;align-items:center}
+.console:first-of-type{border-top:0}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--good)}
+.console.starting .dot{background:var(--warn)}.console.off .dot{background:var(--bad)}
+.console.busy .dot{box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 26%,transparent)}
+.console b{font-weight:600}
+.console .pid{grid-column:2;color:var(--faint);font-size:12px}
+.console.off .pid{color:var(--bad)}
+.btn{border:1px solid var(--line);background:var(--raised);border-radius:8px;padding:6px 11px;cursor:pointer;font-weight:550;white-space:nowrap}
+.btn:hover{border-color:#4a5182}.btn:disabled{opacity:.5;cursor:default}
+.btn.small{padding:4px 9px;font-size:12.5px}
+.btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}.btn.primary:hover{background:#5b53ee}
+.btn.wide{width:100%;padding:10px}
+.console .btn{grid-row:1/3;grid-column:3}
+.console.off .btn{background:var(--brand);border-color:var(--brand);color:#fff}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raised);padding:1px 5px;border-radius:5px}
+.missions{overflow:auto;min-height:0;flex:1}
+.missions button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
+.missions button:hover b{color:var(--brand-text)}
+.missions .hint{grid-column:1/3}
+.missions .ok{color:var(--good)}.missions .no{color:var(--bad)}.missions .mid{color:var(--warn)}
+
+.stage{position:relative;flex:1;min-height:340px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#060816}
+.stage canvas{display:block;width:100%;height:100%}
+.clock{position:absolute;left:18px;top:14px;text-shadow:0 1px 10px rgba(0,0,0,.6)}
+.clock .t{font-size:34px;font-weight:700;letter-spacing:-.01em;line-height:1.1}
+.clock .what{font-size:14px;color:#dfe3fa}
+.gauges{position:absolute;left:0;right:0;bottom:0;padding:40px 18px 14px;background:linear-gradient(transparent,rgba(6,8,22,.72));display:flex;gap:22px;text-shadow:0 1px 8px rgba(0,0,0,.75)}
+.gauges div span{display:block;font-size:12px;color:#cdd3f0}
+.gauges div b{font-size:20px;font-weight:650}
+.gauges small{font-size:12px;font-weight:500;color:#cdd3f0}
+.inset{position:absolute;right:14px;top:14px;width:31%;max-width:270px;aspect-ratio:5/6;border-radius:10px;overflow:hidden;border:1px solid rgba(160,170,230,.35);background:#060816}
+.inset .cap{position:absolute;left:10px;right:10px;top:8px;font-size:12.5px;text-shadow:0 1px 6px #000}
+.inset .cap b{display:block}
+.inset .low{position:absolute;left:10px;right:10px;bottom:8px;font-size:12.5px;text-shadow:0 1px 6px #000}
+.banner{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);width:max-content;max-width:min(430px,86%);background:rgba(18,21,42,.94);border:1px solid var(--bad);border-radius:12px;padding:14px 18px;text-align:center}
+.banner b{display:block;font-size:16px;margin-bottom:2px}
+.inset .banner{padding:8px 10px;font-size:12px;width:90%;bottom:32px}.inset .banner b{font-size:13px}
+.rescue{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);background:var(--brand);color:#fff;border-radius:10px;padding:9px 15px;font-weight:600;text-align:center;max-width:84%;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+
+.chart{height:236px;padding:12px 14px 10px;display:flex;flex-direction:column}
+.chart .top{display:flex;gap:16px;align-items:baseline;font-size:12.5px;color:var(--soft);flex-wrap:wrap}
+.chart .top h2{color:var(--text);margin-right:auto}
+.key{display:inline-flex;align-items:center;gap:6px}.key i{width:14px;height:3px;border-radius:2px;display:inline-block}.key i.sq{height:10px;width:10px;border-radius:3px}
+.chart svg{flex:1;width:100%;min-height:0;display:block;overflow:visible}
+.chart svg text{fill:var(--faint);font-size:11px}
+.tip{position:absolute;pointer-events:none;background:var(--raised);border:1px solid #3a4170;border-radius:8px;padding:6px 9px;font-size:12px;white-space:nowrap;z-index:5;transform:translate(-50%,-112%)}
+
+.log{flex:1;min-height:150px;overflow:auto;display:flex;flex-direction:column}
+.log ol{list-style:none;margin:8px 0 0;padding:0}
+.log li{display:grid;grid-template-columns:56px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.log li:first-child{border-top:0}
+.log time{color:var(--faint);font-size:12px;padding-top:1px}
+.log .good{color:var(--good)}.log .warn{color:var(--warn)}.log .bad{color:var(--bad)}
+.log .rescue-line{color:#fff;background:color-mix(in srgb,var(--brand) 34%,transparent);border-radius:7px;padding:5px 9px;margin:-2px 0}
+
+label.field{display:block;margin-top:12px}
+label.field>span{display:flex;justify-content:space-between;font-size:12.5px;color:var(--soft);margin-bottom:4px}
+label.field>span b{color:var(--text)}
+input[type=text],select{width:100%;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input[type=range]{width:100%;accent-color:var(--brand)}
+fieldset{border:0;padding:0;margin:14px 0}
+legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
+.check{display:flex;gap:9px;padding:6px 0;cursor:pointer;align-items:flex-start}
+.check input{margin:3px 0 0;accent-color:var(--brand);width:15px;height:15px;flex:none}
+.rows{display:grid;gap:9px;margin-top:12px}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:13px}
+.row .bar{grid-column:1/3;height:6px;border-radius:4px;background:var(--raised);overflow:hidden}
+.row .bar i{display:block;height:100%;background:var(--brand);border-radius:4px;transition:width .6s}
+.row .bar i.over{background:var(--bad)}
+.row.pick{font-weight:650}
+.vote{display:grid;grid-template-columns:1fr auto;padding:7px 0;border-top:1px solid var(--line)}
+.vote:first-child{border-top:0}
+.vote strong{font-size:12.5px;border-radius:6px;padding:1px 8px;align-self:start}
+.vote .go{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
+.vote .nogo{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+.vote .wait{background:var(--raised);color:var(--soft)}
+.vote .hint{grid-column:1/3}
+.pair{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:14px}
+.miles{list-style:none;margin:10px 0 0;padding:0}
+.miles li{display:grid;grid-template-columns:20px 1fr auto;padding:4px 0;color:var(--faint)}
+.miles li.done{color:var(--text)}.miles li.done i{color:var(--good)}.miles li.fail,.miles li.fail i{color:var(--bad)}
+.miles i{font-style:normal}
+.result{font-size:21px;font-weight:700;line-height:1.25;margin-bottom:4px}
+.facts{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:12px 0 14px;font-size:13px}
+.facts dt{color:var(--soft)}.facts dd{margin:0;font-weight:600;text-align:right}
+.problem{background:color-mix(in srgb,var(--bad) 18%,var(--panel));border-bottom:1px solid var(--bad);padding:8px 18px}
+@media (min-width:1101px){body{height:100vh}}
+@media (max-width:1100px){main{display:flex;flex-direction:column}.col,.stage{flex:none;min-height:0}.stage{height:420px}.steps{display:none}header .links{margin-left:auto}.order-1{order:1}.order-2{order:2}.order-3{order:3}.missions,.log{max-height:300px}}
+@media (max-width:1100px){.chart{height:auto}.chart #chart{flex:none;height:150px}}
+@media (max-width:620px){.clock .what{max-width:52vw}header h1{font-size:14px}.gauges{gap:14px}.gauges div b{font-size:16px}.clock .t{font-size:26px}.inset{width:38%}header .sub{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><svg width="20" height="20" viewBox="0 0 32 32"><path d="M16 2c5 4 6 10 6 15l4 5v5l-6-3h-8l-6 3v-5l4-5c0-5 1-11 6-15z" fill="#fff"/></svg></div>
+  <div><h1>Maestro Launch Control</h1><div class="sub" id="subtitle">Every step runs on Orkes Conductor</div></div>
+  <ol class="steps" id="steps" aria-label="Mission progress"></ol>
+  <div class="links" id="links"></div>
+</header>
+<div class="problem" id="problem" role="alert" hidden></div>
+<main>
+  <div class="col order-3">
+    <section class="card" aria-label="Consoles">
+      <h2>Consoles</h2>
+      <p class="hint" style="margin:3px 0 6px">Each one is a separate program on this computer. Unplug any of them, whenever you like.</p>
+      <div id="consoles"></div>
+      <p class="hint" style="margin-top:8px" id="kill-tip"></p>
+    </section>
+    <section class="card missions" aria-label="Past missions"><h2 style="margin-bottom:8px">Past missions</h2><div id="missions" class="hint">Loading…</div></section>
+  </div>
+  <div class="col order-1">
+    <div class="stage" id="stage">
+      <canvas id="view" role="img" aria-label="The rocket"></canvas>
+      <div class="clock"><div class="t num" id="clock"></div><div class="what" id="what"></div></div>
+      <div class="gauges num" id="gauges" hidden></div>
+      <div class="inset" id="inset" hidden><canvas id="booster" role="img" aria-label="The booster returning"></canvas>
+        <div class="cap"><b>Booster</b><span id="b-what"></span></div><div class="low num" id="b-low"></div>
+        <div class="banner" id="b-lost" hidden></div></div>
+      <div class="banner" id="lost" role="status" hidden></div>
+      <div class="rescue" id="rescue" role="status" hidden></div>
+    </div>
+    <section class="card chart" aria-label="Flight path" style="position:relative">
+      <div class="top"><h2>Flight path</h2><span class="key"><i style="background:var(--a)"></i>Rocket</span><span class="key"><i style="background:var(--r)"></i>Booster</span><span class="key" id="key-plan"><i style="background:#4a5182"></i>Tried on the ground</span></div>
+      <svg id="chart" role="img" aria-label="Altitude against distance from the pad"></svg>
+      <div class="top" style="margin:4px 0 5px"><span style="margin-right:auto">Who flew each 20 seconds</span><span class="key"><i class="sq" style="background:var(--a)"></i>Computer A</span><span class="key"><i class="sq" style="background:var(--b)"></i>Computer B</span><span class="key"><i class="sq" style="background:var(--r)"></i>Recovery</span><span class="key"><i class="sq" style="background:none;border:2px solid #fff"></i>Taken over</span></div>
+      <svg id="ribbon" style="flex:none;height:30px" role="img" aria-label="Which console flew each segment"></svg>
+      <div class="tip num" id="tip" hidden></div>
+    </section>
+  </div>
+  <div class="col order-2">
+    <section class="card" id="action" aria-live="polite"></section>
+    <section class="card log" aria-label="Mission log"><h2>Mission log</h2><ol id="log"></ol></section>
+  </div>
+</main>
+<script src="/static/scene.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

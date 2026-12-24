@@ -1,0 +1,219 @@
+{
+  "name": "launch_mission",
+  "description": "One rocket launch from weather check to orbit. Picks the pad from live weather, tries eight trajectories in parallel, fuels up, polls every station, waits for the flight director, counts down and flies.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "launch-demo@example.com",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": ["missionName", "payloadKg", "padId", "boatInRange", "igniterFault", "engineOut"],
+  "inputTemplate": {
+    "missionName": "Prelude",
+    "payloadKg": 8000,
+    "padId": "auto",
+    "targetKm": 250,
+    "boatInRange": false,
+    "igniterFault": false,
+    "engineOut": false,
+    "kickAngles": [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4],
+    "weatherLimits": {"wind": 15, "gusts": 18, "rain": 1.0},
+    "pads": [
+      {"id": "cape", "name": "Cape Canaveral", "country": "Florida", "lat": 28.6, "lon": -80.6},
+      {"id": "wallops", "name": "Wallops Island", "country": "Virginia", "lat": 37.8, "lon": -75.5},
+      {"id": "bocachica", "name": "Boca Chica", "country": "Texas", "lat": 26.0, "lon": -97.2},
+      {"id": "kourou", "name": "Kourou", "country": "French Guiana", "lat": 5.2, "lon": -52.8},
+      {"id": "tanegashima", "name": "Tanegashima", "country": "Japan", "lat": 30.4, "lon": 130.97},
+      {"id": "mahia", "name": "Mahia Peninsula", "country": "New Zealand", "lat": -39.3, "lon": 177.9}
+    ]
+  },
+  "tasks": [
+    {
+      "name": "pad_weather", "taskReferenceName": "pad_weather", "type": "HTTP", "optional": true,
+      "description": "Live weather at all six pads, in one call",
+      "inputParameters": {
+        "http_request": {
+          "uri": "https://api.open-meteo.com/v1/forecast?latitude=28.6,37.8,26.0,5.2,30.4,-39.3&longitude=-80.6,-75.5,-97.2,-52.8,130.97,177.9&current=temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_gusts_10m,weather_code&wind_speed_unit=ms",
+          "method": "GET", "accept": "application/json", "connectionTimeOut": 5000, "readTimeOut": 10000
+        }
+      },
+      "taskDefinition": {"retryCount": 3, "retryLogic": "FIXED", "retryDelaySeconds": 2}
+    },
+    {
+      "name": "pick_pad", "taskReferenceName": "pick_pad", "type": "INLINE",
+      "inputParameters": {
+        "evaluatorType": "graaljs", "expression": "@js/pick_pad.js",
+        "pads": "${workflow.input.pads}", "limits": "${workflow.input.weatherLimits}",
+        "wantedPad": "${workflow.input.padId}", "weather": "${pad_weather.output.response.body}"
+      }
+    },
+    {
+      "name": "plan_trajectories", "taskReferenceName": "plan_trajectories", "type": "INLINE",
+      "inputParameters": {
+        "evaluatorType": "graaljs", "expression": "@js/plan_trajectories.js",
+        "angles": "${workflow.input.kickAngles}", "payloadKg": "${workflow.input.payloadKg}",
+        "latitude": "${pick_pad.output.result.pad.lat}", "targetKm": "${workflow.input.targetKm}"
+      }
+    },
+    {
+      "name": "try_trajectories", "taskReferenceName": "try_trajectories", "type": "FORK_JOIN_DYNAMIC",
+      "inputParameters": {
+        "tasks": "${plan_trajectories.output.result.tasks}", "inputs": "${plan_trajectories.output.result.inputs}"
+      },
+      "dynamicForkTasksParam": "tasks", "dynamicForkTasksInputParamName": "inputs"
+    },
+    {"name": "trajectories_flown", "taskReferenceName": "trajectories_flown", "type": "JOIN", "inputParameters": {}},
+    {
+      "name": "pick_trajectory", "taskReferenceName": "pick_trajectory", "type": "INLINE",
+      "inputParameters": {
+        "evaluatorType": "graaljs", "expression": "@js/pick_trajectory.js", "results": "${trajectories_flown.output}"
+      }
+    },
+    {
+      "name": "prepare_vehicle", "taskReferenceName": "prepare_vehicle", "type": "FORK_JOIN", "inputParameters": {},
+      "forkTasks": [
+        [{
+          "name": "launch_load_propellant", "taskReferenceName": "load_kerosene", "type": "SIMPLE",
+          "inputParameters": {"propellant": "kerosene", "tonnes": 154}
+        }],
+        [{
+          "name": "launch_load_propellant", "taskReferenceName": "load_oxygen", "type": "SIMPLE",
+          "inputParameters": {"propellant": "liquid oxygen", "tonnes": 364}
+        }],
+        [{
+          "name": "launch_position_ship", "taskReferenceName": "position_ship", "type": "SIMPLE",
+          "inputParameters": {"shipKm": "${pick_trajectory.output.result.ship_km}"}
+        }]
+      ]
+    },
+    {
+      "name": "vehicle_ready", "taskReferenceName": "vehicle_ready", "type": "JOIN", "inputParameters": {},
+      "joinOn": ["load_kerosene", "load_oxygen", "position_ship"]
+    },
+    {
+      "name": "poll_loop", "taskReferenceName": "poll_loop", "type": "DO_WHILE", "inputParameters": {},
+      "evaluatorType": "graaljs",
+      "loopCondition": "if ($.tally['result']['verdict'] == 'HOLD') { true; } else { false; }",
+      "loopOver": [
+        {
+          "name": "go_no_go", "taskReferenceName": "go_no_go", "type": "FORK_JOIN", "inputParameters": {},
+          "forkTasks": [
+            [
+              {
+                "name": "weather_now", "taskReferenceName": "weather_now", "type": "HTTP", "optional": true,
+                "inputParameters": {
+                  "http_request": {
+                    "uri": "https://api.open-meteo.com/v1/forecast?latitude=${pick_pad.output.result.pad.lat}&longitude=${pick_pad.output.result.pad.lon}&current=temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_gusts_10m,weather_code&wind_speed_unit=ms",
+                    "method": "GET", "accept": "application/json", "connectionTimeOut": 5000, "readTimeOut": 10000
+                  }
+                },
+                "taskDefinition": {"retryCount": 2, "retryLogic": "FIXED", "retryDelaySeconds": 1}
+              },
+              {
+                "name": "launch_poll_weather", "taskReferenceName": "poll_weather", "type": "SIMPLE",
+                "inputParameters": {"observation": "${weather_now.output.response.body.current}", "limits": "${workflow.input.weatherLimits}"}
+              }
+            ],
+            [{
+              "name": "launch_poll_range", "taskReferenceName": "poll_range", "type": "SIMPLE",
+              "inputParameters": {"boatInRange": "${workflow.input.boatInRange}", "previousAttempt": "${tally.output.result.attempt}"}
+            }],
+            [{
+              "name": "launch_poll_propulsion", "taskReferenceName": "poll_propulsion", "type": "SIMPLE",
+              "inputParameters": {"kerosene": "${load_kerosene.output}", "oxygen": "${load_oxygen.output}"}
+            }],
+            [{
+              "name": "launch_poll_guidance", "taskReferenceName": "poll_guidance", "type": "SIMPLE",
+              "inputParameters": {"trajectory": "${pick_trajectory.output.result}", "payloadKg": "${workflow.input.payloadKg}"}
+            }],
+            [{
+              "name": "launch_poll_recovery", "taskReferenceName": "poll_recovery", "type": "SIMPLE",
+              "inputParameters": {"ship": "${position_ship.output}"}
+            }]
+          ]
+        },
+        {
+          "name": "all_reported", "taskReferenceName": "all_reported", "type": "JOIN", "inputParameters": {},
+          "joinOn": ["poll_weather", "poll_range", "poll_propulsion", "poll_guidance", "poll_recovery"]
+        },
+        {
+          "name": "tally", "taskReferenceName": "tally", "type": "INLINE",
+          "inputParameters": {
+            "evaluatorType": "graaljs", "expression": "@js/tally.js", "maxAttempts": 5,
+            "previousAttempt": "${tally.output.result.attempt}",
+            "weather": "${poll_weather.output}", "range": "${poll_range.output}",
+            "propulsion": "${poll_propulsion.output}", "guidance": "${poll_guidance.output}",
+            "recovery": "${poll_recovery.output}"
+          }
+        },
+        {
+          "name": "if_hold", "taskReferenceName": "if_hold", "type": "SWITCH",
+          "evaluatorType": "value-param", "expression": "verdict",
+          "inputParameters": {"verdict": "${tally.output.result.verdict}"},
+          "decisionCases": {
+            "HOLD": [{"name": "hold", "taskReferenceName": "hold", "type": "WAIT", "inputParameters": {"duration": "8 seconds"}}]
+          },
+          "defaultCase": []
+        }
+      ]
+    },
+    {
+      "name": "if_all_go", "taskReferenceName": "if_all_go", "type": "SWITCH",
+      "evaluatorType": "value-param", "expression": "verdict",
+      "inputParameters": {"verdict": "${tally.output.result.verdict}"},
+      "decisionCases": {
+        "GO": [{
+          "name": "director_decision", "taskReferenceName": "director_decision", "type": "WAIT",
+          "description": "Waits as long as it takes for the flight director. Complete it with {\"decision\": \"GO\"} or {\"decision\": \"SCRUB\"}.",
+          "inputParameters": {}
+        }]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "if_approved", "taskReferenceName": "if_approved", "type": "SWITCH",
+      "evaluatorType": "value-param", "expression": "decision",
+      "inputParameters": {"decision": "${director_decision.output.decision}"},
+      "decisionCases": {
+        "GO": [{
+          "name": "launch_countdown", "taskReferenceName": "countdown", "type": "SIMPLE",
+          "inputParameters": {"igniterFault": "${workflow.input.igniterFault}"}
+        }]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "if_liftoff", "taskReferenceName": "if_liftoff", "type": "SWITCH",
+      "evaluatorType": "value-param", "expression": "count",
+      "inputParameters": {"count": "${countdown.output.result}"},
+      "decisionCases": {
+        "LIFTOFF": [{
+          "name": "launch_flight", "taskReferenceName": "flight", "type": "SUB_WORKFLOW",
+          "subWorkflowParam": {"name": "launch_flight", "version": 1},
+          "inputParameters": {
+            "missionName": "${workflow.input.missionName}", "payloadKg": "${workflow.input.payloadKg}",
+            "latitude": "${pick_pad.output.result.pad.lat}", "targetKm": "${workflow.input.targetKm}",
+            "kickDeg": "${pick_trajectory.output.result.kick_deg}", "shipKm": "${pick_trajectory.output.result.ship_km}",
+            "engineOut": "${workflow.input.engineOut}"
+          }
+        }]
+      },
+      "defaultCase": [{
+        "name": "launch_safing", "taskReferenceName": "safing", "type": "SUB_WORKFLOW",
+        "subWorkflowParam": {"name": "launch_safing", "version": 1},
+        "inputParameters": {"kerosene": "${load_kerosene.output}", "oxygen": "${load_oxygen.output}"}
+      }]
+    },
+    {
+      "name": "mission_report", "taskReferenceName": "mission_report", "type": "INLINE",
+      "inputParameters": {
+        "evaluatorType": "graaljs", "expression": "@js/mission_report.js",
+        "launched": "${flight.output.launched}", "flight": "${flight.output}",
+        "verdict": "${tally.output.result.verdict}", "reasons": "${tally.output.result.reasons}",
+        "decision": "${director_decision.output.decision}", "abortReason": "${countdown.output.reason}",
+        "pad": "${pick_pad.output.result.pad.name}", "payloadKg": "${workflow.input.payloadKg}"
+      }
+    }
+  ],
+  "outputParameters": {"report": "${mission_report.output.result}"}
+}

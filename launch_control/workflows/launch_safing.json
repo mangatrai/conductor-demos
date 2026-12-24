@@ -1,0 +1,26 @@
+{
+  "name": "launch_safing",
+  "description": "Undo the launch preparation after a scrub: drain what was loaded, in reverse order, then hand the pad back to the crew.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "launch-demo@example.com",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": ["kerosene", "oxygen"],
+  "tasks": [
+    {
+      "name": "launch_drain_propellant", "taskReferenceName": "drain_oxygen", "type": "SIMPLE",
+      "inputParameters": {"loaded": "${workflow.input.oxygen}", "propellant": "liquid oxygen"}
+    },
+    {
+      "name": "launch_drain_propellant", "taskReferenceName": "drain_kerosene", "type": "SIMPLE",
+      "inputParameters": {"loaded": "${workflow.input.kerosene}", "propellant": "kerosene"}
+    },
+    {
+      "name": "launch_open_pad", "taskReferenceName": "open_pad", "type": "SIMPLE",
+      "inputParameters": {"oxygen": "${drain_oxygen.output}", "kerosene": "${drain_kerosene.output}"}
+    }
+  ],
+  "outputParameters": {"pad_open": "${open_pad.output.pad_open}"}
+}

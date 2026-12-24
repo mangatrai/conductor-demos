@@ -1,0 +1,91 @@
+{
+  "name": "launch_flight",
+  "description": "Liftoff to orbit. The flight is cut into 20-second segments, and each segment starts from the state recorded in a workflow variable, so any flight computer can fly the next one. After separation the booster and the second stage fly in parallel.",
+  "version": 1,
+  "schemaVersion": 2,
+  "ownerEmail": "launch-demo@example.com",
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "restartable": true,
+  "inputParameters": ["missionName", "payloadKg", "latitude", "targetKm", "kickDeg", "shipKm", "engineOut"],
+  "tasks": [
+    {
+      "name": "boost_loop", "taskReferenceName": "boost_loop", "type": "DO_WHILE", "inputParameters": {},
+      "evaluatorType": "graaljs",
+      "loopCondition": "if ($.fly_boost['leg'] == 'BOOST') { true; } else { false; }",
+      "loopOver": [{
+        "name": "launch_fly_ascent", "taskReferenceName": "fly_boost", "type": "SIMPLE",
+        "inputParameters": {
+          "state": "${workflow.variables.ascent}", "untilSeparation": true,
+          "plan": {
+            "payloadKg": "${workflow.input.payloadKg}", "latitude": "${workflow.input.latitude}",
+            "kickDeg": "${workflow.input.kickDeg}", "targetKm": "${workflow.input.targetKm}",
+            "engineOut": "${workflow.input.engineOut}"
+          }
+        }
+      }, {
+        "name": "record_boost", "taskReferenceName": "record_boost", "type": "SET_VARIABLE",
+        "inputParameters": {"ascent": "${fly_boost.output.state}"}
+      }]
+    },
+    {
+      "name": "if_separated", "taskReferenceName": "if_separated", "type": "SWITCH",
+      "evaluatorType": "value-param", "expression": "leg",
+      "inputParameters": {"leg": "${fly_boost.output.leg}"},
+      "decisionCases": {
+        "SEPARATED": [
+          {
+            "name": "split", "taskReferenceName": "split", "type": "FORK_JOIN", "inputParameters": {},
+            "forkTasks": [
+              [{
+                "name": "orbit_loop", "taskReferenceName": "orbit_loop", "type": "DO_WHILE", "inputParameters": {},
+                "evaluatorType": "graaljs",
+                "loopCondition": "if ($.fly_orbit['status'] == 'FLYING') { true; } else { false; }",
+                "loopOver": [{
+                  "name": "launch_fly_ascent", "taskReferenceName": "fly_orbit", "type": "SIMPLE",
+                  "inputParameters": {"state": "${workflow.variables.ascent}", "untilSeparation": false}
+                }, {
+                  "name": "record_orbit", "taskReferenceName": "record_orbit", "type": "SET_VARIABLE",
+                  "inputParameters": {"ascent": "${fly_orbit.output.state}"}
+                }]
+              }],
+              [{
+                "name": "return_loop", "taskReferenceName": "return_loop", "type": "DO_WHILE", "inputParameters": {},
+                "evaluatorType": "graaljs",
+                "loopCondition": "if ($.fly_booster['status'] == 'FLYING') { true; } else { false; }",
+                "loopOver": [{
+                  "name": "launch_fly_booster", "taskReferenceName": "fly_booster", "type": "SIMPLE",
+                  "inputParameters": {
+                    "state": "${workflow.variables.booster}", "separation": "${fly_boost.output.state.booster}",
+                    "shipKm": "${workflow.input.shipKm}"
+                  }
+                }, {
+                  "name": "record_booster", "taskReferenceName": "record_booster", "type": "SET_VARIABLE",
+                  "inputParameters": {"booster": "${fly_booster.output.state}"}
+                }]
+              }]
+            ]
+          },
+          {
+            "name": "both_down", "taskReferenceName": "both_down", "type": "JOIN", "inputParameters": {},
+            "joinOn": ["orbit_loop", "return_loop"]
+          }
+        ]
+      },
+      "defaultCase": []
+    },
+    {
+      "name": "launch_deploy_payload", "taskReferenceName": "deploy_payload", "type": "SIMPLE",
+      "inputParameters": {
+        "status": "${fly_orbit.output.status}", "state": "${fly_orbit.output.state}",
+        "payloadKg": "${workflow.input.payloadKg}"
+      }
+    }
+  ],
+  "outputParameters": {
+    "launched": true,
+    "outcome": "${deploy_payload.output.outcome}",
+    "orbit": "${deploy_payload.output.orbit}",
+    "booster": "${fly_booster.output.landing}"
+  }
+}

@@ -1,0 +1,321 @@
+"""Turns Conductor executions into what the page shows.
+
+There is no database and no state in this app. Everything on the page is read back from the mission's
+execution in Conductor, so the app can be restarted at any moment and the page picks up where it was.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from app.control_room import NAMES
+from app.orkes import OrkesError, client
+
+HANDLES = {  # who can pick up each task type
+    "launch_try_trajectory": "a flight computer", "launch_poll_guidance": "a flight computer",
+    "launch_fly_ascent": "a flight computer", "launch_deploy_payload": "a flight computer",
+    "launch_poll_weather": "Weather", "launch_poll_range": "Range safety", "launch_poll_propulsion": "Propulsion",
+    "launch_load_propellant": "Propulsion", "launch_drain_propellant": "Propulsion", "launch_open_pad": "Propulsion",
+    "launch_countdown": "Propulsion", "launch_position_ship": "Recovery", "launch_poll_recovery": "Recovery",
+    "launch_fly_booster": "Recovery",
+}
+STATIONS = [("weather", "Weather"), ("range", "Range safety"), ("propulsion", "Propulsion"),
+            ("guidance", "Flight computers"), ("recovery", "Recovery")]
+DONE = ("COMPLETED", "FAILED", "TERMINATED", "TIMED_OUT")
+
+_lock = threading.Lock()
+_finished: dict[str, dict] = {}            # finished missions never change
+_live: dict[str, tuple[float, dict]] = {}  # running ones are read at most once every 0.7 s
+
+
+def _ref(task: dict) -> str:
+    return task["referenceTaskName"].split("__")[0]
+
+
+def _console(task: dict) -> str | None:
+    out = task.get("outputData") or {}
+    if out.get("console"):
+        return out["console"]
+    worker = task.get("workerId") or ""
+    name = worker.rsplit("-", 1)[0]
+    return name if name in NAMES else None
+
+
+def _out(task: dict | None) -> dict:
+    return (task or {}).get("outputData") or {}
+
+
+def _result(task: dict | None) -> dict:
+    return _out(task).get("result") or {}
+
+
+class _View:
+    def __init__(self, main: dict, child: dict | None) -> None:
+        self.main, self.child = main, child
+        self.tasks = main.get("tasks", []) + (child or {}).get("tasks", [])
+        self.last: dict[str, dict] = {}            # latest attempt or iteration per task
+        self.groups: dict[str, list[dict]] = {}    # every attempt, keyed by the full reference name
+        for t in self.tasks:
+            self.last[_ref(t)] = t
+            self.groups.setdefault(t["referenceTaskName"], []).append(t)
+        self.log: list[dict] = []
+
+    def note(self, at: int, text: str, kind: str = "info", **extra) -> None:
+        self.log.append({"at": at, "text": text, "kind": kind, **extra})
+
+    def done(self, ref: str) -> dict | None:
+        t = self.last.get(ref)
+        return t if t and t["status"] == "COMPLETED" else None
+
+    # -- pieces of the page ----------------------------------------------------------------------
+    def pad(self) -> dict | None:
+        t = self.done("pick_pad")
+        if not t:
+            return None
+        r = _result(t)
+        pad = r["pad"]
+        if r["asked"]:
+            why = "as you asked"
+        elif pad.get("wind") is None:
+            why = "without a weather report"
+        else:
+            why = f"the calmest of {len(r['considered'])} pads: wind {pad['wind']:.0f} m/s, gusts {pad['gusts']:.0f} m/s"
+        self.note(t["endTime"], f"Launching from {pad['name']}, {pad['country']}, {why}.")
+        return {**pad, "considered": r["considered"]}
+
+    def trajectories(self) -> dict | None:
+        tries = []
+        for i in range(1, 30):
+            t = self.last.get(f"trajectory_{i}")
+            if not t:
+                break
+            o = _out(t) if t["status"] == "COMPLETED" else {}
+            tries.append({"n": i, "status": t["status"], "kick": o.get("kick_deg"), "usable": o.get("usable"),
+                          "margin": o.get("margin_kg"), "path": o.get("path"), "console": _console(t)})
+        if not tries:
+            return None
+        best = self.done("pick_trajectory")
+        r = _result(best)
+        if best:
+            if r["reaches_orbit"]:
+                self.note(best["endTime"], f"{r['flown']} trajectories flown in parallel. The best one turns "
+                                           f"{r['kick_deg']}° and leaves {r['margin_kg'] / 1000:.1f} t of propellant.")
+            else:
+                self.note(best["endTime"], f"{r['flown']} trajectories flown in parallel. None of them reaches orbit.", "bad")
+        return {"tries": tries, "best": r or None}
+
+    def _percent(self, ref: str) -> int | None:
+        """Highest level reported by any attempt."""
+        levels = [_out(t).get("percent") for t in self.tasks if _ref(t) == ref]
+        levels = [x for x in levels if x is not None]
+        return max(levels) if levels else (0 if ref in self.last else None)
+
+    def tanks(self) -> dict:
+        levels = {k: self._percent(f"load_{k}") for k in ("kerosene", "oxygen")}
+        for k in levels:
+            drained = _out(self.last.get(f"drain_{k}")).get("percent")
+            if drained is not None:
+                levels[k] = drained
+        ready = self.done("vehicle_ready")
+        if ready:
+            self.note(ready["endTime"], "Tanks full: 518 t of kerosene and liquid oxygen. The landing ship is in place.")
+        return {**levels, "ship": self._percent("position_ship"),
+                "draining": "drain_oxygen" in self.last}
+
+    def poll(self) -> dict | None:
+        tallies = [t for t in self.tasks if _ref(t) == "tally" and t["status"] == "COMPLETED"]
+        if "go_no_go" not in self.last:
+            return None
+        for t in tallies:
+            r = _result(t)
+            if r["verdict"] == "GO":
+                self.note(t["endTime"], "Every station is GO.", "good")
+            elif r["verdict"] == "HOLD":
+                self.note(t["endTime"], f"Hold. {' '.join(r['reasons'])}", "warn")
+            else:
+                self.note(t["endTime"], f"NO-GO. {' '.join(r['reasons'])}", "bad")
+        iteration = max((t.get("iteration") or 1) for t in self.tasks if _ref(t) == "go_no_go")
+        stations = []
+        for key, name in STATIONS:
+            t = self.last.get(f"poll_{key}")
+            fresh = t if t and (t.get("iteration") or 1) == iteration else None
+            o = _out(fresh) if fresh and fresh["status"] == "COMPLETED" else {}
+            stations.append({"id": key, "name": name, "go": o.get("go"), "text": o.get("reason") or o.get("note"),
+                             "answered": bool(o)})
+        hold = self.last.get("hold")
+        verdict = _result(tallies[-1]).get("verdict") if len(tallies) >= iteration else None
+        return {"attempt": iteration, "stations": stations, "verdict": verdict,
+                "reasons": _result(tallies[-1]).get("reasons") if verdict else [],
+                "holding": bool(hold and hold["status"] not in DONE)}
+
+    def decision(self) -> dict | None:
+        t = self.last.get("director_decision")
+        if not t:
+            return None
+        d = _out(t).get("decision")
+        if t["status"] == "COMPLETED":
+            self.note(t["endTime"], "The flight director said GO." if d == "GO" else "The flight director scrubbed the launch.",
+                      "good" if d == "GO" else "bad")
+        return {"waiting": t["status"] not in DONE, "taskId": t["taskId"], "decision": d, "since": t["startTime"]}
+
+    def count(self) -> dict | None:
+        t = self.last.get("countdown")
+        if not t:
+            return None
+        o = _out(t)
+        if o.get("result") == "ABORT":
+            self.note(t["endTime"], o["reason"], "bad")
+        elif o.get("result") == "LIFTOFF":
+            self.note(t["endTime"], "Liftoff.", "good")
+        return {"zeroAt": o.get("zero_at"), "result": o.get("result"), "reason": o.get("reason"),
+                "restarts": o.get("restarts", 0) + (t.get("retryCount") or 0)}
+
+    def leg(self, name: str, refs: tuple[str, ...]) -> dict | None:
+        segments, rows = [], []
+        for full, attempts in self.groups.items():
+            if full.split("__")[0] not in refs:
+                continue
+            final = attempts[-1]
+            o = _out(final) if final["status"] == "COMPLETED" else {}
+            segments.append({
+                "from": o.get("from_t"), "to": o.get("to_t"), "status": final["status"],
+                "console": _console(final), "lost": [_console(a) for a in attempts[:-1]],
+                "since": final.get("scheduledTime"), "flying": o.get("status") == "FLYING" or not o,
+            })
+            rows += o.get("telemetry") or []
+            for e in o.get("events") or []:
+                bad = e["code"] in ("DEPLETED", "IMPACT", "BAD_ORBIT", "BOOSTER_LOST", "ENGINE_OUT")
+                good = e["code"] in ("SECO", "LANDED")
+                self.note(final["endTime"], e["text"], "bad" if bad else "good" if good else "info",
+                          leg=name, t=e["t"], code=e["code"])
+        if not segments:
+            return None
+        status = _out(self.last.get(refs[-1])).get("status") or "FLYING"
+        return {"rows": rows, "segments": segments, "status": status, "ended": status != "FLYING"}
+
+    def rescues(self) -> list[dict]:
+        """Every time a console died holding a task and Conductor gave the task to someone else."""
+        found = []
+        for attempts in self.groups.values():
+            for before, after in zip(attempts, attempts[1:]):
+                if before["status"] != "TIMED_OUT":
+                    continue
+                lost, taker = _console(before), _console(after)
+                gap = ((after.get("startTime") or 0) - before["startTime"]) / 1000
+                who = NAMES.get(lost, "A console")
+                if taker and taker != lost:
+                    text = f"{who} went quiet. Orkes gave its work to {NAMES.get(taker)} {gap:.1f} seconds later."
+                elif taker:
+                    text = f"{who} went quiet. Orkes kept its work until it came back, {gap:.0f} seconds later."
+                else:
+                    text = f"{who} went quiet. Orkes is keeping its work until someone can take it."
+                at = after.get("startTime") or after.get("scheduledTime") or before["endTime"]
+                found.append({"lost": lost, "taker": taker, "seconds": round(gap, 1) if taker else None, "at": at})
+                flown = _out(after).get("from_t")
+                leg = {"fly_boost": "ascent", "fly_orbit": "ascent", "fly_booster": "booster"}.get(_ref(after))
+                self.note(at, text, "rescue", **({"leg": leg, "t": flown} if leg and flown is not None else {}))
+        return found
+
+    def waiting_for(self) -> dict | None:
+        """A task nobody has picked up: its console is unplugged."""
+        now = time.time() * 1000
+        for t in self.tasks:
+            if t["status"] != "SCHEDULED" or t["taskDefName"] not in HANDLES:
+                continue
+            # a task that reported progress is scheduled again on purpose, a moment later
+            since = max(t.get("scheduledTime") or 0, t.get("updateTime") or 0) + 1000 * (t.get("callbackAfterSeconds") or 0)
+            if now - since > 2500:
+                return {"who": HANDLES[t["taskDefName"]], "task": t["taskDefName"], "since": since}
+        return None
+
+    def build(self) -> dict:
+        m, base = self.main, client().ui_base
+        self.note(m["createTime"], f"Mission {m['input'].get('missionName')} started with "
+                                   f"{float(m['input'].get('payloadKg') or 0) / 1000:.1f} t on board.")
+        out = {
+            "id": m["workflowId"], "name": m["input"].get("missionName"), "status": m["status"],
+            "payloadKg": m["input"].get("payloadKg"), "startedAt": m["createTime"], "endedAt": m.get("endTime"),
+            "problems": {k: bool(m["input"].get(k)) for k in ("boatInRange", "igniterFault", "engineOut")},
+            "url": f"{base}/execution/{m['workflowId']}",
+            "childUrl": f"{base}/execution/{self.child['workflowId']}" if self.child else None,
+            "pad": self.pad(), "trajectories": self.trajectories(), "tanks": self.tanks(), "poll": self.poll(),
+            "decision": self.decision(), "count": self.count(),
+            "ascent": self.leg("ascent", ("fly_boost", "fly_orbit")),
+            "booster": self.leg("booster", ("fly_booster",)),
+            "rescues": self.rescues(), "waitingFor": self.waiting_for() if m["status"] == "RUNNING" else None,
+            "report": (m.get("output") or {}).get("report"),
+            "failure": m.get("reasonForIncompletion") if m["status"] in ("FAILED", "TIMED_OUT", "TERMINATED") else None,
+        }
+        safe = self.done("open_pad")
+        if safe:
+            self.note(safe["endTime"], f"Vehicle safe: {_out(safe)['drained_t']:.0f} t drained, and the pad is open again.")
+        out["phase"] = self.phase(out)
+        out["log"] = sorted(self.log, key=lambda e: (e["at"], e.get("t", 0)))
+        return out
+
+    def phase(self, o: dict) -> str:
+        if o["status"] != "RUNNING":
+            return "done"
+        if "safing" in self.last:
+            return "safing"
+        if "flight" in self.last:
+            return "flight"
+        if o["count"]:
+            return "countdown"
+        if o["decision"]:
+            return "decision"
+        if o["poll"]:
+            return "poll"
+        if o["tanks"]["kerosene"] is not None:
+            return "fueling"
+        return "planning"
+
+
+def read(mission_id: str) -> dict:
+    with _lock:
+        if mission_id in _finished:
+            return _finished[mission_id]
+        at, view = _live.get(mission_id, (0.0, None))
+        if view and time.time() - at < 0.7:
+            return view
+        main = client().get_workflow(mission_id)
+        child_id = next((t.get("subWorkflowId") for t in main.get("tasks", [])
+                         if t["taskType"] == "SUB_WORKFLOW" and t.get("subWorkflowId")), None)
+        child = client().get_workflow(child_id) if child_id else None
+        view = _View(main, child).build()
+        if view["status"] == "RUNNING":
+            _live[mission_id] = (time.time(), view)
+        else:
+            _live.pop(mission_id, None)
+            _finished[mission_id] = view
+        return view
+
+
+def start(name: str, payload_kg: float, pad: str, problems: dict) -> str:
+    return client().start_workflow("launch_mission", {
+        "missionName": name, "payloadKg": payload_kg, "padId": pad, **problems}, correlation_id=name)
+
+
+def decide(mission_id: str, go: bool) -> None:
+    waiting = (read(mission_id).get("decision") or {})
+    if not waiting.get("waiting"):
+        raise ValueError("The mission is not waiting for a decision.")
+    client().complete_task(mission_id, waiting["taskId"], {"decision": "GO" if go else "SCRUB"})
+    _live.pop(mission_id, None)
+
+
+def recent(size: int = 12) -> list[dict]:
+    """Past and running missions, newest first, straight from Conductor's search."""
+    out = []
+    for r in client().search_workflows("workflowType IN (launch_mission)", size):
+        try:
+            v = read(r["workflowId"])
+        except OrkesError:
+            continue
+        rep = v.get("report") or {}
+        out.append({"id": v["id"], "name": v["name"], "status": v["status"], "payloadKg": v["payloadKg"],
+                    "pad": (v.get("pad") or {}).get("name"), "outcome": rep.get("outcome"),
+                    "booster": (rep.get("booster") or {}).get("status"), "rescues": len(v["rescues"]),
+                    "startedAt": v["startedAt"]})
+    return out

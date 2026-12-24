@@ -1,0 +1,156 @@
+[
+  {
+    "name": "launch_try_trajectory",
+    "description": "Fly a whole mission ahead of time with one pitch-over angle",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_load_propellant",
+    "description": "Fill one tank, reporting progress as it goes",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 300,
+    "responseTimeoutSeconds": 5,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_drain_propellant",
+    "description": "Empty one tank after a scrub",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 300,
+    "responseTimeoutSeconds": 5,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_open_pad",
+    "description": "Hand the pad back to the crew after a scrub",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_position_ship",
+    "description": "Send the landing ship to where the booster will come down",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 300,
+    "responseTimeoutSeconds": 5,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_poll_weather",
+    "description": "GO or NO-GO from weather",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_poll_range",
+    "description": "GO or NO-GO from range safety",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_poll_propulsion",
+    "description": "GO or NO-GO from propulsion",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_poll_guidance",
+    "description": "GO or NO-GO from the flight computers",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_poll_recovery",
+    "description": "GO or NO-GO from the recovery team",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_countdown",
+    "description": "Ten seconds to liftoff, with an automatic abort",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 300,
+    "responseTimeoutSeconds": 5,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_fly_ascent",
+    "description": "Fly the next 20 seconds from the last recorded state. If the flight computer goes quiet for 4 seconds, Conductor gives the segment to another one.",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 30,
+    "responseTimeoutSeconds": 4,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_fly_booster",
+    "description": "Fly the booster's next 20 seconds from the last recorded state",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 30,
+    "responseTimeoutSeconds": 4,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
+    "name": "launch_deploy_payload",
+    "description": "Release the payload and record the final orbit",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 60,
+    "responseTimeoutSeconds": 10,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  }
+]
