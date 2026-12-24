@@ -40,6 +40,7 @@ def main() -> None:
     config = Configuration()
     logging.disable(logging.INFO)
     workers = [Worker(task_definition_name=task, execute_function=fn, worker_id=f"{name}-{os.getpid()}",
+                      domain=os.environ.get("LAUNCH_DOMAIN") or None,
                       poll_interval=100, poll_timeout=1000, thread_count=8 if task == "launch_try_trajectory" else 2,
                       lease_extend_enabled=False)
                for task, fn in CONSOLES[name].items()]

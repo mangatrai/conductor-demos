@@ -84,7 +84,7 @@ def launch(body: dict = Body(...)):
 @app.post("/api/missions/{mission_id}/decision")
 def decide(mission_id: str, body: dict = Body(...)):
     try:
-        mission.decide(mission_id, bool(body.get("go")))
+        mission.decide(mission_id, str(body.get("kind") or "launch"), bool(body.get("go")))
     except ValueError as e:
         raise HTTPException(409, str(e))
     return {"ok": True}

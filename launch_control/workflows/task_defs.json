@@ -121,6 +121,17 @@
     "ownerEmail": "launch-demo@example.com"
   },
   {
+    "name": "launch_repair_engine",
+    "description": "Replace the igniter of an engine that stopped the count, reporting progress as it goes",
+    "retryCount": 20,
+    "retryLogic": "FIXED",
+    "retryDelaySeconds": 0,
+    "timeoutSeconds": 300,
+    "responseTimeoutSeconds": 5,
+    "timeoutPolicy": "RETRY",
+    "ownerEmail": "launch-demo@example.com"
+  },
+  {
     "name": "launch_fly_ascent",
     "description": "Fly the next 20 seconds from the last recorded state. If the flight computer goes quiet for 4 seconds, Conductor gives the segment to another one.",
     "retryCount": 20,

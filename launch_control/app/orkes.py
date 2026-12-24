@@ -98,10 +98,13 @@ class Orkes:
         return self.call("PUT", "/metadata/workflow", json=defs)
 
     # -- workflows --------------------------------------------------------
-    def start_workflow(self, name: str, input: dict, *, version: int = 1, correlation_id: str | None = None) -> str:
+    def start_workflow(self, name: str, input: dict, *, version: int = 1, correlation_id: str | None = None,
+                       task_to_domain: dict | None = None) -> str:
         body = {"name": name, "version": version, "input": input}
         if correlation_id:
             body["correlationId"] = correlation_id
+        if task_to_domain:
+            body["taskToDomain"] = task_to_domain
         return self.call("POST", "/workflow", json=body, raw=True).strip('"')
 
     def get_workflow(self, workflow_id: str) -> dict:

@@ -4,10 +4,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const { clamp, lerp, smooth } = Scene;
 const COLORS = { 'computer-a': 'var(--a)', 'computer-b': 'var(--b)', recovery: 'var(--r)' };
 const NAMES = { 'computer-a': 'Flight computer A', 'computer-b': 'Flight computer B', recovery: 'Recovery' };
-const STEPS = [['planning', 'Plan'], ['fueling', 'Fuel'], ['poll', 'Go / no-go'], ['decision', 'Your call'], ['countdown', 'Count'], ['flight', 'Flight'], ['done', 'Result']];
+const STEPS = [['planning', 'Plan'], ['fueling', 'Fuel'], ['poll', 'Checks'], ['decision', 'Your call'], ['countdown', 'Countdown'], ['flight', 'Flight'], ['done', 'Result']];
 const TITLES = ['Prelude', 'Nocturne', 'Crescendo', 'Rhapsody', 'Serenade', 'Allegro', 'Toccata', 'Overture', 'Fantasia', 'Intermezzo', 'Scherzo', 'Barcarolle'];
 const PADS = [['auto', 'Wherever the weather is best'], ['cape', 'Cape Canaveral, Florida'], ['wallops', 'Wallops Island, Virginia'], ['bocachica', 'Boca Chica, Texas'], ['kourou', 'Kourou, French Guiana'], ['tanegashima', 'Tanegashima, Japan'], ['mahia', 'Mahia Peninsula, New Zealand']];
 
+const TROUBLE = [
+  ['igniterFault', 'An engine fails at the last second', 'The launch stops. Can you save it?', 'an engine that fails at the last second'],
+  ['engineOut', 'An engine dies in the air', 'One minute up, with eight engines left.', 'an engine that dies in the air'],
+  ['boatInRange', 'A boat sails too close', 'Nobody launches until it has gone.', 'a boat in the danger zone'],
+];
+let past = [];
 let mission = null, missionId = null, consoles = [], replay = false, orkes = '', actionKey = '', openedAt = 0, seenRescues = null, busy = false;
 const legs = { ascent: newLeg(), booster: newLeg() };
 function newLeg() { return { t: null, rows: [], grew: performance.now(), held: false }; }
@@ -27,7 +33,7 @@ async function tick() {
     if (missionId && !(mission && mission.id === missionId && mission.status !== 'RUNNING')) take(await api('/api/missions/' + missionId));
     fail(null);
   } catch (e) { fail(e); }
-  drawConsoles(); drawAction(); drawLog(); drawSteps(); drawRibbon(); drawChart();
+  drawConsoles(); drawAction(); drawMove(); drawLog(); drawSteps(); drawRibbon(); drawChart();
   setTimeout(tick, 900);
 }
 function take(m) {
@@ -57,10 +63,10 @@ function showRescue(r) {
 }
 async function loadMissions() {
   try {
-    const d = await api('/api/missions'); orkes = d.orkes;
+    const d = await api('/api/missions'); orkes = d.orkes; past = d.missions;
     $('missions').className = d.missions.length ? '' : 'hint';
     $('missions').innerHTML = d.missions.length ? d.missions.map((m) => {
-      const [cls, word] = m.status === 'RUNNING' ? ['mid', 'Under way'] : m.outcome === 'ORBIT' ? ['ok', 'In orbit'] : m.outcome === 'SCRUBBED' ? ['mid', 'Scrubbed'] : ['no', m.outcome === 'LOST' ? 'Lost' : 'Stopped'];
+      const [cls, word] = m.status === 'RUNNING' ? ['mid', 'Under way'] : m.outcome === 'ORBIT' ? ['ok', 'In orbit'] : m.outcome === 'SCRUBBED' ? ['mid', 'Called off'] : ['no', m.outcome === 'LOST' ? 'Lost' : 'Stopped'];
       const extra = [`${(m.payloadKg / 1000).toFixed(1)} t`, m.pad, m.rescues ? `${m.rescues} takeover${m.rescues > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
       return `<button data-open="${esc(m.id)}" data-live="${m.status === 'RUNNING'}"><b>${esc(m.name)}</b><span class="${cls}">${word}</span><span class="hint">${esc(extra)}</span></button>`;
     }).join('') : 'None yet. Yours will be the first.';
@@ -69,22 +75,23 @@ async function loadMissions() {
 }
 
 // -- side panels -----------------------------------------------------------------------------------
-function busyConsoles() {
-  if (!mission || mission.status !== 'RUNNING') return new Set();
-  const s = new Set();
-  for (const k of ['ascent', 'booster']) { const seg = mission[k]?.segments.at(-1); if (seg && seg.status === 'IN_PROGRESS') s.add(seg.console); }
-  if (mission.phase === 'fueling' || mission.phase === 'countdown' || mission.phase === 'safing') s.add('propulsion');
-  return s;
+function jobsNow() {       // what each console is doing at this moment
+  const jobs = {}; if (!mission || mission.status !== 'RUNNING') return jobs;
+  for (const [k, text] of [['ascent', 'Flying the rocket now'], ['booster', 'Landing the booster now']]) { const seg = mission[k]?.segments.at(-1); if (seg && seg.status === 'IN_PROGRESS') jobs[seg.console] = text; }
+  const p = mission.phase; if (p === 'fueling') { jobs.propulsion = 'Filling the tanks now'; if ((mission.tanks.ship ?? 0) < 100) jobs.recovery = 'Moving the landing ship now'; }
+  if (p === 'countdown') jobs.propulsion = 'Counting down now'; if (p === 'safing') jobs.propulsion = 'Draining the tanks now';
+  if (p === 'repair' && mission.repair?.started && !mission.repair.fixed) jobs.propulsion = 'Fixing engine 5 now';
+  return jobs;
 }
 let consoleHtml = '';
 function drawConsoles() {
-  const working = busyConsoles();
-  const html = consoles.map((c) => `<div class="console ${c.state} ${c.state === 'on' && working.has(c.id) ? 'busy' : ''}"><span class="dot"></span><b>${esc(c.name)}</b>
-    <span class="pid num">${c.state === 'off' ? 'No power' : c.state === 'starting' ? 'Starting…' : `Running, process ${c.pid}`}</span>
+  const jobs = jobsNow();
+  const html = consoles.map((c) => `<div class="console ${c.state} ${c.state === 'on' && jobs[c.id] ? 'busy' : ''}"><span class="dot"></span><b>${esc(c.name)}</b>
+    <span class="pid">${c.state === 'off' ? 'Unplugged' : c.state === 'starting' ? 'Starting up…' : esc(jobs[c.id] || c.job)}</span>
     <button class="btn small" data-console="${c.id}" data-do="${c.state === 'off' ? 'plug' : 'unplug'}" aria-label="${c.state === 'off' ? 'Plug in' : 'Unplug'} ${esc(c.name)}">${c.state === 'off' ? 'Plug in' : 'Unplug'}</button></div>`).join('');
-  if (html !== consoleHtml) { $('consoles').innerHTML = consoleHtml = html; }
-  const c = consoles.find((x) => x.id === 'computer-a' && x.state === 'on') || consoles.find((x) => x.state === 'on');
-  $('kill-tip').innerHTML = c ? `Unplug sends <code>kill -9</code>, so nothing gets saved. From your own terminal: <code>kill -9 ${c.pid}</code>` : 'Everything is unplugged. The mission is waiting in Orkes.';
+  if (html !== consoleHtml) { const had = document.activeElement?.dataset?.console; $('consoles').innerHTML = consoleHtml = html; if (had) $('consoles').querySelector(`[data-console="${had}"]`)?.focus(); }
+  const on = consoles.filter((c) => c.state === 'on');
+  put($('kill-tip'), `Everyone here is a separate program on this computer. Unplug stops it with <code>kill -9</code>, so it can't save anything or say goodbye.${on.length ? ` You can do the same from a terminal:<br>${on.map((c) => `<code>kill -9 ${c.pid}</code> ${esc(c.name)}`).join('<br>')}` : ''}`);
 }
 function shownPhase() {
   if (!mission) return missionId ? 'planning' : null;
@@ -94,7 +101,7 @@ function shownPhase() {
 const legDone = (k) => !mission?.[k] || (mission[k].ended && legs[k].t >= legs[k].rows.at(-1)[0] - 0.05);
 const flightShown = () => legDone('ascent') && legDone('booster') && (!mission.ascent || mission.status !== 'RUNNING');
 function drawSteps() {
-  const p = shownPhase() === 'safing' ? 'done' : shownPhase(), at = STEPS.findIndex(([k]) => k === p);
+  const now = shownPhase(), p = now === 'safing' ? 'done' : now === 'repair' ? 'countdown' : now, at = STEPS.findIndex(([k]) => k === p);
   $('steps').innerHTML = STEPS.map(([k, n], i) => `<li class="${i < at ? 'past' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${n}</li>`).join('');
   $('subtitle').textContent = mission ? `${mission.name}, ${(mission.payloadKg / 1000).toFixed(1)} t${mission.pad ? ' from ' + mission.pad.name : ''}${replay ? ' (replay)' : ''}` : 'Every step runs on Orkes Conductor';
   $('links').innerHTML = mission ? `<a href="${esc(mission.url)}" target="_blank" rel="noopener">Mission in Orkes</a>${mission.childUrl ? `<a href="${esc(mission.childUrl)}" target="_blank" rel="noopener">${mission.ascent ? 'Flight in Orkes' : 'Safing in Orkes'}</a>` : ''}` : '';
@@ -114,14 +121,17 @@ function drawAction() {
   } else if (p === 'fueling') {
     const k = mission.tanks; html = `<h2>Filling the tanks</h2><p class="hint">518 tonnes of propellant, and a ship on its way to catch the booster.</p><div class="rows">${bar('Kerosene', (k.kerosene ?? 0) + '%', k.kerosene ?? 0)}${bar('Liquid oxygen', (k.oxygen ?? 0) + '%', k.oxygen ?? 0)}${bar('Landing ship in position', (k.ship ?? 0) + '%', k.ship ?? 0)}</div>${padBars(mission.pad)}`;
   } else if (p === 'poll') {
-    const q = mission.poll; html = `<h2>${q.holding || q.verdict === 'HOLD' ? 'Holding the count' : 'Go or no-go?'}</h2><p class="hint">${q.holding || q.verdict === 'HOLD' ? 'Orkes waits eight seconds, then asks everyone again.' : `Every station is asked at the same time.${q.attempt > 1 ? ` Round ${q.attempt}.` : ''}`}</p>${votes(q)}`;
+    const q = mission.poll; html = `<h2>${q.holding || q.verdict === 'HOLD' ? 'On hold' : 'Is everyone ready?'}</h2><p class="hint">${q.holding || q.verdict === 'HOLD' ? 'Orkes waits eight seconds, then asks everyone again.' : `Every station is asked at the same time.${q.attempt > 1 ? ` Round ${q.attempt}.` : ''}`}</p>${votes(q)}`;
   } else if (p === 'decision') {
-    html = `<h2>All stations are go. Launch?</h2><p class="hint">You are the flight director. The mission waits here for as long as you need, even if you close this page.</p><div class="pair"><button class="btn primary" data-decide="1">Go for launch</button><button class="btn" data-decide="0">Scrub</button></div>${votes(mission.poll)}`;
+    html = `<h2>Everyone is ready</h2><p class="hint">The mission waits for you as long as you like, even if you close this page.</p>${votes(mission.poll)}`;
   } else if (p === 'countdown') {
-    html = `<h2>Counting down</h2><p class="hint">The computer can still stop the launch until the last second.${mission.count?.restarts ? ' The count started over after Propulsion went quiet.' : ''}</p>${votes(mission.poll)}`;
+    html = `<h2>Counting down</h2><p class="hint">The computer can still stop the launch until the last second.${mission.count?.restarts ? ' The count started over because Propulsion was unplugged.' : ''}</p>${votes(mission.poll)}`;
+  } else if (p === 'repair') {
+    const q = mission.repair || {}, step = (done, now, text) => `<li class="${done ? 'done' : ''}"><i>${done ? '✓' : now ? '›' : '○'}</i><span>${text}</span><span></span></li>`;
+    html = `<h2>Saving the launch</h2><p class="hint">The rocket is fuelled and unharmed. Only engine 5 needs work.</p><ul class="miles">${step(true, false, 'Launch stopped in time')}${step(q.started, !q.started, 'You decide to fix it')}${step(q.fixed, q.started, 'The crew fixes engine 5')}${step(false, q.fixed, 'You say carry on')}${step(false, false, 'A new count from 10')}</ul>`;
   } else if (p === 'flight') {
     const got = shownEvents(), has = (c) => got.find((e) => e.code === c); const lost = got.find((e) => ['DEPLETED', 'IMPACT', 'BAD_ORBIT'].includes(e.code));
-    html = `<h2>${replay ? 'Replaying from Orkes’ record' : 'In flight, at about ten times real speed'}</h2><p class="hint">${replay ? 'Every number comes from the finished execution.' : 'Try unplugging the flight computer that has the rocket.'}</p><ul class="miles">${MILES.filter(([c, , opt]) => !opt || has(c)).map(([c, n]) => {
+    html = `<h2>${replay ? 'Replaying from Orkes’ record' : 'In flight, at about ten times real speed'}</h2><p class="hint">${replay ? 'Every number comes from the finished execution.' : 'Each step gets a tick when it happens.'}</p><ul class="miles">${MILES.filter(([c, , opt]) => !opt || has(c)).map(([c, n]) => {
       let e = has(c), bad = c === 'ENGINE_OUT', label = n;
       if (c === 'LIFTOFF' && legs.ascent.t > 0) e = { t: 0 };
       if (c === 'LANDED' && !e) { const s = has('SPLASHDOWN') || has('BOOSTER_LOST'); if (s) { e = s; bad = true; label = s.code === 'SPLASHDOWN' ? 'Booster lands in the sea' : 'Booster lost'; } }
@@ -129,11 +139,11 @@ function drawAction() {
       return `<li class="${e ? (bad ? 'fail' : 'done') : ''}"><i>${e ? (bad ? '✕' : '✓') : '○'}</i><span>${label}</span><span class="num">${e ? tplus(e.t) : ''}</span></li>`;
     }).join('')}</ul>`;
   } else if (p === 'safing') {
-    const k = mission.tanks; html = `<h2>Making the vehicle safe</h2><p class="hint">A scrub undoes the preparation in reverse order.</p><div class="rows">${bar('Liquid oxygen', (k.oxygen ?? 0) + '%', k.oxygen ?? 0)}${bar('Kerosene', (k.kerosene ?? 0) + '%', k.kerosene ?? 0)}</div>`;
+    const k = mission.tanks; html = `<h2>Making the vehicle safe</h2><p class="hint">No launch today. Everything gets undone in reverse order.</p><div class="rows">${bar('Liquid oxygen', (k.oxygen ?? 0) + '%', k.oxygen ?? 0)}${bar('Kerosene', (k.kerosene ?? 0) + '%', k.kerosene ?? 0)}</div>`;
   } else html = result();
   key = key || p + html;
   if (html !== undefined && key !== actionKey) {
-    const had = document.activeElement?.dataset?.decide; el.innerHTML = html; if (had !== undefined) el.querySelector(`[data-decide="${had}"]`)?.focus();
+    el.innerHTML = html;
   }
   actionKey = key;
 }
@@ -142,26 +152,69 @@ function padBars(pad) {
 }
 function form() {
   const n = TITLES[Math.floor(Math.random() * TITLES.length)];
-  return `<h2>New mission</h2><form id="new"><label class="field"><span>Name</span><input type="text" name="name" maxlength="40" value="${n}" autocomplete="off"></label>
+  return `<h2>Set up your mission</h2><p class="hint">Fly it as it is, or make it harder.</p><form id="new">
+    <fieldset style="margin:12px 0 4px"><legend>Add some trouble</legend>${TROUBLE.map(([k, title, text]) => `<label class="check"><input type="checkbox" name="${k}"><span>${title}<small>${text}</small></span></label>`).join('')}</fieldset>
     <label class="field"><span>Payload <b class="num" id="kg">8.0 t</b></span><input type="range" name="payload" min="1000" max="20000" step="500" value="8000" aria-label="Payload in kilograms"></label>
     <p class="hint" id="kg-hint">Comfortable.</p>
-    <label class="field"><span>Launch from</span><select name="pad">${PADS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>
-    <fieldset><legend>Make it harder</legend>
-    <label class="check"><input type="checkbox" name="boatInRange"><span>A fishing boat strays into the danger zone</span></label>
-    <label class="check"><input type="checkbox" name="igniterFault"><span>An engine misbehaves in the last second</span></label>
-    <label class="check"><input type="checkbox" name="engineOut"><span>One engine dies a minute into the flight</span></label></fieldset>
+    <details style="margin:12px 0 14px"><summary>Name and launch site</summary>
+    <label class="field"><span>Name</span><input type="text" name="name" maxlength="40" value="${n}" autocomplete="off"></label>
+    <label class="field"><span>Launch from</span><select name="pad">${PADS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label></details>
     <button class="btn primary wide">Start the mission</button></form>`;
 }
 function result() {
-  const r = mission.report, again = '<button class="btn primary wide" data-new>New mission</button>';
+  const r = mission.report, again = '<button class="btn wide" data-new>Set up a new mission</button>';
   if (!r) return `<p class="result">The mission stopped early</p><p class="hint">${esc(mission.failure || 'It was ended from Orkes.')}</p><div style="margin-top:14px">${again}</div>`;
-  if (r.outcome === 'SCRUBBED') return `<p class="result">Scrubbed, and safe</p><p class="hint">${esc(r.reason)}</p><dl class="facts"><dt>Tanks</dt><dd>Drained</dd><dt>Pad</dt><dd>Open again</dd></dl>${again}`;
+  if (r.outcome === 'SCRUBBED') return `<p class="result">Called off, and safe</p><p class="hint">${esc(r.reason)}</p><dl class="facts"><dt>Tanks</dt><dd>Drained</dd><dt>Pad</dt><dd>Open again</dd></dl>${again}`;
   const b = r.booster || {}, o = r.orbit || {};
   const land = b.status === 'LANDED' ? `On the ship, ${b.miss_m < 1 ? 'dead centre' : Math.round(b.miss_m) + ' m off centre'}` : b.status === 'SPLASHDOWN' ? `In the sea, ${(b.miss_m / 1000).toFixed(1)} km short` : 'Lost';
   const saved = mission.rescues.filter((x) => x.taker).length;
-  return `<p class="result">${r.outcome === 'ORBIT' ? `${esc(mission.name)} is in orbit` : `${esc(mission.name)} did not make orbit`}</p><p class="hint">${saved ? `Consoles went dark ${saved === 1 ? 'once' : saved + ' times'}. The mission never lost its place.` : 'No console went dark. Next time, unplug a flight computer on the way up.'}</p>
+  return `<p class="result">${r.outcome === 'ORBIT' ? `${esc(mission.name)} is in orbit` : `${esc(mission.name)} did not make orbit`}</p><p class="hint">${saved ? `You unplugged someone in the middle of a job ${saved === 1 ? 'once' : saved + ' times'}. The mission never lost its place.` : 'Nobody was unplugged this time.'}</p>
     <dl class="facts num">${o.perigee_km ? `<dt>Orbit</dt><dd>${Math.round(o.perigee_km)} × ${Math.round(o.apogee_km)} km</dd><dt>One lap takes</dt><dd>${o.period_min} min</dd><dt>Time to orbit</dt><dd>${Math.floor(o.seconds / 60)} min ${o.seconds % 60} s</dd><dt>Propellant left</dt><dd>${(o.left_kg / 1000).toFixed(1)} t</dd>` : ''}<dt>Booster</dt><dd>${land}</dd></dl>
     ${again}<button class="btn wide" style="margin-top:8px" data-replay>Watch the flight again</button>`;
+}
+
+// The card over the rocket: always the one thing to do next.
+let moveKey = '';
+const btn = (text, attrs, main) => `<button class="btn ${main ? 'primary' : ''}" ${attrs}>${text}</button>`;
+const answer = (kind, yes, no) => btn(yes, `data-answer="${kind}" data-go="1"`, true) + btn(no, `data-answer="${kind}" data-go="0"`);
+function nextChallenge() {
+  const tried = new Set(past.flatMap((m) => Object.keys(m.problems || {}).filter((k) => m.problems[k]))); for (const k in mission.problems) if (mission.problems[k]) tried.add(k);
+  const t = TROUBLE.find(([k]) => !tried.has(k)); return t ? { text: `Next challenge: ${t[3]}.`, label: 'Try it', opts: { [t[0]]: true } } : { text: 'You have seen every kind of trouble. Now mix them.', label: 'Fly with all of it', opts: Object.fromEntries(TROUBLE.map(([k]) => [k, true])) };
+}
+function move() {
+  const p = shownPhase(), q = mission?.question?.kind, off = (id) => consoles.find((c) => c.id === id)?.state === 'off';
+  if (!missionId) return { title: 'Get this rocket to orbit', text: 'You are in charge. Orkes runs the launch, and your job is to try to stop it.', btns: btn('Start the mission', 'data-start', true), low: 1 };
+  if (!mission || replay && p === 'flight') return null;
+  if (p === 'done') {
+    const r = mission.report; if (!r) return { title: 'The mission stopped early', btns: btn('Fly again', 'data-quick="{}"', true), low: 1 };
+    if (r.outcome === 'SCRUBBED' && mission.poll?.verdict === 'SCRUB' && mission.payloadKg > 14000) return { title: 'Too heavy to fly', text: r.reason, btns: btn('Try again with 14 t', `data-quick='{"payloadKg":14000}'`, true), low: 1 };
+    if (r.outcome === 'SCRUBBED') return { title: 'No launch this time', text: r.reason, btns: btn('Try again', `data-quick='${JSON.stringify(mission.problems)}'`, true), low: 1 };
+    const n = nextChallenge(), quiet = !mission.rescues.length && !mission.problems.igniterFault && !mission.problems.engineOut;
+    return { title: `${esc(mission.name)} ${r.outcome === 'ORBIT' ? 'made it to orbit' : 'did not make orbit'}`, text: quiet ? 'That was too easy. Fly again, and unplug a flight computer on the way up.' : n.text, btns: (quiet ? btn('Fly again', 'data-quick="{}"', true) : btn(n.label, `data-quick='${JSON.stringify(n.opts)}'`, true)) + btn('Watch it again', 'data-replay') };
+  }
+  if (q === 'launch') return { title: 'Everyone is ready. Launch?', text: 'It’s your call.', btns: answer('launch', 'Launch', 'Call it off'), low: 1 };
+  if (q === 'repair') return { title: 'Launch stopped, one second before liftoff', text: 'Engine 5 did not come up to pressure. The rocket is fine, and the crew can fix the engine.', btns: answer('repair', 'Fix the engine', 'Call it off'), alert: 1, low: 1 };
+  if (q === 'resume') return { title: 'Engine 5 is fixed. Carry on?', text: 'The count starts again from 10.', btns: answer('resume', 'Continue the launch', 'Call it off'), low: 1 };
+  if (p !== 'flight' && mission.waitingFor) {
+    const ids = { Weather: ['weather'], 'Range safety': ['range'], Propulsion: ['propulsion'], Recovery: ['recovery'] }[mission.waitingFor.who] || ['computer-a', 'computer-b'], down = ids.filter(off);
+    if (down.length) return { title: `Everything waits for ${mission.waitingFor.who}`, text: 'Orkes keeps the job until they are back.', btns: btn('Plug in', `data-power="${down[0]}" data-do="plug"`, true), alert: 1, low: 1 };
+  }
+  if (p === 'repair' && mission.repair?.started) return { title: 'Fixing engine 5', text: mission.repair.step || 'Calling the crew', bar: mission.repair.percent, low: 1 };
+  if (p === 'poll' && (mission.poll.holding || mission.poll.verdict === 'HOLD')) return { title: 'On hold', text: `${esc((mission.poll.reasons || []).join(' '))} Everyone is asked again in a few seconds.`, low: 1 };
+  if (p === 'flight' && legs.ascent.t > 8 && !legDone('ascent')) {
+    const a = off('computer-a'), b = off('computer-b');
+    if (a && b) return { title: 'Nobody is flying the rocket', text: legs.ascent.held ? `Orkes remembers exactly where it was: ${tplus(legs.ascent.rows.at(-1)[0])}.` : 'Both flight computers are unplugged.', btns: btn('Plug one back in', 'data-power="computer-a" data-do="plug"', true), alert: 1, small: 1 };
+    if (legs.ascent.held && !$('rescue').hidden) return null;
+    if (legs.ascent.held) return { title: 'No signal from the rocket', text: `Orkes is handing it to flight computer ${a ? 'B' : 'A'}.`, alert: 1, small: 1 };
+    if (a || b) return { title: `Flight computer ${a ? 'B' : 'A'} is flying alone`, btns: btn('Unplug that one too', `data-power="computer-${a ? 'b' : 'a'}" data-do="unplug"`) + btn(`Plug ${a ? 'A' : 'B'} back in`, `data-power="computer-${a ? 'a' : 'b'}" data-do="plug"`), small: 1 };
+    return { title: 'Try to stop it', btns: btn('Unplug whoever is flying', 'data-power="flying" data-do="unplug"', true) + btn('Unplug both computers', 'data-power="both" data-do="unplug"'), small: 1 };
+  }
+  return null;
+}
+function drawMove() {
+  const m = move(), el = $('move'), key = JSON.stringify(m); if (key === moveKey) return; moveKey = key; el.hidden = !m; if (!m) return;
+  el.className = `move ${m.low && $('gauges').hidden ? 'low' : ''} ${m.alert ? 'alert' : ''} ${m.small ? 'small' : ''}`;
+  el.innerHTML = `<b>${m.title}</b>${m.text ? `<p class="num">${m.text}</p>` : ''}${m.bar !== undefined ? `<div class="bar"><i style="width:${m.bar}%"></i></div>` : ''}${m.btns ? `<div class="btns">${m.btns}</div>` : ''}`;
 }
 
 const tplus = (t) => `T+${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -256,27 +309,24 @@ function frame(now) {
     alt: row ? Math.max(0, row[1] * smooth(0, 1, (t + 0.4))) : 0, pitch: row ? row[6] : 90, stage, throttle: row ? (burning && !legs.ascent.held ? 1 : 0) : ignition,
     downrange: row ? row[2] : 0, sun: Scene.sunElevation(pad.lat, pad.lon, when), cloud: pad.cloud, wind: pad.wind, oxygen: mission?.tanks?.oxygen || 0, ignition,
     sinceSep: row && t >= sep ? t - sep : 0, sinceFairing: row ? Math.max(0, t - EVENT_TIME('FAIRING')) : 0, fairingOn: !row || t < EVENT_TIME('FAIRING'),
-    deployed: deployedAt ? (now - deployedAt) / 1000 : 0, moving: burning && !legs.ascent.held, armOpen: row || ['countdown'].includes(p) ? 1 : 0,
+    deployed: deployedAt ? (now - deployedAt) / 1000 : 0, moving: burning && !legs.ascent.held, armOpen: row || p === 'countdown' ? 1 : 0, repair: p === 'repair' && mission.repair?.started && !mission.repair.fixed,
   });
   drawOverlay(row, zero, aborted, p, orbit); drawInset(dt, pad, when);
 }
 function drawOverlay(row, zero, aborted, p, orbit) {
   let clock = '', what = '';
   if (row) { clock = tplus(Math.max(0, legs.ascent.t)); const e = shownEvents().filter((x) => x.leg === 'ascent').at(-1); what = orbit ? 'In orbit. The payload is on its own.' : e && legs.ascent.t - e.t < 45 ? e.text : row[7] === 1 ? 'Climbing on the first stage' : row[7] === 2 ? 'Climbing on the second stage' : 'Coasting'; }
-  else if (p === 'countdown') { clock = zero === null ? 'T-0:10' : zero > 0 ? `T-0:${String(Math.ceil(zero)).padStart(2, '0')}` : 'T-0:00'; what = zero === null ? '' : zero > 3 ? 'The count is running' : 'Engines are lighting'; if (zero !== null && zero < -4) { what = 'Waiting for Propulsion. The count will start over.'; } }
+  else if (p === 'countdown') { clock = zero === null ? 'T-0:10' : zero > 0 ? `T-0:${String(Math.ceil(zero)).padStart(2, '0')}` : 'T-0:00'; what = zero === null ? '' : zero > 3 ? 'The count is running' : 'Engines are lighting'; if (zero !== null && zero < -4) { what = 'The count has stopped'; } }
   else if (p === 'flight') { clock = 'T-0:00'; what = 'Liftoff'; }
-  else if (mission?.pad) { clock = mission.pad.name; const wx = mission.pad.temp === null ? '' : `, ${Math.round(mission.pad.temp)} °C, wind ${Math.round(mission.pad.wind)} m/s`; what = p === 'safing' || p === 'done' ? 'Launch scrubbed. The rocket stays on the pad.' : mission.pad.country + wx; }
+  else if (mission?.pad) { clock = mission.pad.name; const wx = mission.pad.temp === null ? '' : `, ${Math.round(mission.pad.temp)} °C, wind ${Math.round(mission.pad.wind)} m/s`; what = p === 'safing' || p === 'done' ? 'No launch today. The rocket stays on the pad.' : p === 'repair' ? 'The rocket is waiting on the pad' : mission.pad.country + wx; }
   if ($('clock').textContent !== clock) $('clock').textContent = clock; if ($('what').textContent !== what) $('what').textContent = what;
   $('gauges').hidden = !row;
   if (row) $('gauges').innerHTML = [['Altitude', row[1] < 10 ? row[1].toFixed(1) : Math.round(row[1]), 'km'], ['Speed', Math.round(row[3] * 3.6).toLocaleString('en'), 'km/h'], ['Force', row[4].toFixed(1), 'g'], ['Propellant', Math.round(row[8]), '%']].map(([n, v, u]) => `<div><span>${n}</span><b>${v}</b> <small>${u}</small></div>`).join('');
-  hold($('lost'), 'ascent', row, 'the rocket'); if (!$('rescue').hidden) $('lost').hidden = true;
-  if (!row && mission?.waitingFor && mission.status === 'RUNNING' && $('rescue').hidden) { $('lost').hidden = false; put($('lost'), `<b>Waiting for ${esc(mission.waitingFor.who)}</b>Orkes is keeping its next task. Plug the console in and the mission carries on.`); }
 }
 const put = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
-function hold(el, k, row, what) {
-  const on = legs[k].held && row && !replay; el.hidden = !on; if (!on) return;
-  const nobody = k === 'ascent' ? !consoles.some((c) => c.id.startsWith('computer') && c.state !== 'off') : consoles.find((c) => c.id === 'recovery')?.state === 'off';
-  put(el, `<b>No signal from ${what}</b>${nobody ? `Orkes has the last recorded state, at ${tplus(legs[k].rows.at(-1)[0])}. Plug in ${k === 'ascent' ? 'a flight computer' : 'Recovery'} to carry on from there.` : 'Orkes is handing the next segment to a console that answers.'}`);
+function hold(el, row) {
+  const on = legs.booster.held && row && !replay; el.hidden = !on; if (!on) return;
+  put(el, consoles.find((c) => c.id === 'recovery')?.state === 'off' ? '<b>No signal</b>Orkes remembers where it was. Plug Recovery back in.' : '<b>No signal</b>Orkes is handing it over.');
 }
 function drawInset(dt, pad, when) {
   const row = at('booster'), show = row && (legs.ascent.t ?? 0) >= legs.booster.rows[0][0] + 6; $('inset').hidden = !show; if (!show) return;
@@ -287,7 +337,7 @@ function drawInset(dt, pad, when) {
   const e = shownEvents().filter((x) => x.leg === 'booster').at(-1);
   $('b-what').textContent = landed && final ? final.text : e ? e.text : 'Coasting to the top of its arc';
   $('b-low').textContent = landed ? '' : `${row[1] < 10 ? row[1].toFixed(1) : Math.round(row[1])} km, ${Math.round(row[3] * 3.6).toLocaleString('en')} km/h`;
-  hold($('b-lost'), 'booster', row, 'the booster');
+  hold($('b-lost'), row);
 }
 
 // -- actions ---------------------------------------------------------------------------------------
@@ -295,17 +345,26 @@ document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
   try {
     if (d.console) { b.disabled = true; await api(`/api/consoles/${d.console}/${d.do}`, {}); consoles = await api('/api/consoles'); drawConsoles(); }
-    else if (d.decide) { for (const x of document.querySelectorAll('[data-decide]')) x.disabled = true; await api(`/api/missions/${missionId}/decision`, { go: d.decide === '1' }); }
-    else if (d.new !== undefined) { open(null, false); drawAction(); drawChart(); drawRibbon(); drawSteps(); loadMissions(); }
+    else if (d.answer) { for (const x of document.querySelectorAll('[data-answer]')) x.disabled = true; await api(`/api/missions/${missionId}/decision`, { kind: d.answer, go: d.go === '1' }); }
+    else if (d.power) { b.disabled = true; const flying = mission?.ascent?.segments.at(-1)?.console || 'computer-a'; for (const id of d.power === 'both' ? ['computer-a', 'computer-b'] : [d.power === 'flying' ? flying : d.power]) await api(`/api/consoles/${id}/${d.do}`, {}); consoles = await api('/api/consoles'); drawConsoles(); drawMove(); }
+    else if (d.start !== undefined) $('new').requestSubmit();
+    else if (d.quick) { b.disabled = true; await launch(JSON.parse(d.quick)); }
+    else if (d.new !== undefined) { open(null, false); drawAction(); drawMove(); drawChart(); drawRibbon(); drawSteps(); loadMissions(); }
     else if (d.replay !== undefined) open(missionId, true);
     else if (d.open) open(d.open, d.live !== 'true');
-  } catch (e) { fail(e); b.disabled = false; actionKey = ''; }
+  } catch (e) { fail(e); b.disabled = false; actionKey = moveKey = ''; }
 });
 document.addEventListener('submit', async (ev) => {
-  if (ev.target.id !== 'new' || busy) { ev.preventDefault(); return; } ev.preventDefault(); busy = true; const f = new FormData(ev.target), btn = ev.target.querySelector('button'); btn.disabled = true; btn.textContent = 'Starting…';
-  try { const r = await api('/api/missions', { name: f.get('name'), payloadKg: +f.get('payload'), pad: f.get('pad'), boatInRange: f.has('boatInRange'), igniterFault: f.has('igniterFault'), engineOut: f.has('engineOut') }); open(r.id, false); setTimeout(loadMissions, 3000); }
-  catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Start the mission'; } finally { busy = false; }
+  ev.preventDefault(); if (ev.target.id !== 'new' || busy) return; const f = new FormData(ev.target);
+  try { await launch({ name: f.get('name'), payloadKg: +f.get('payload'), pad: f.get('pad'), ...Object.fromEntries(TROUBLE.map(([k]) => [k, f.has(k)])) }); } catch (e) { fail(e); }
 });
+async function launch(options) {
+  if (busy) return; busy = true;
+  try {
+    const name = TITLES.filter((n) => n !== mission?.name)[Math.floor(Math.random() * (TITLES.length - 1))];
+    const r = await api('/api/missions', { name, payloadKg: 8000, pad: 'auto', ...options }); open(r.id, false); drawAction(); drawMove(); setTimeout(loadMissions, 3000);
+  } finally { busy = false; }
+}
 document.addEventListener('input', (ev) => {
   if (ev.target.name !== 'payload') return; const kg = +ev.target.value; $('kg').textContent = (kg / 1000).toFixed(1) + ' t';
   $('kg-hint').textContent = kg <= 12000 ? 'Comfortable.' : kg <= 16000 ? 'Heavy. There is little propellant to spare.' : kg <= 18000 ? 'At the edge. It depends on how close the pad is to the equator.' : 'Too heavy to reach orbit. See what the flight computers say.';

@@ -145,9 +145,9 @@ const Scene = (() => {
     c.fillStyle = '#c9cfe6'; c.fillRect(-1.85, -0.12, 3.7, 0.24);
   }
 
-  function ground(c, w, h, y, S, light, m) {
+  function ground(c, w, h, y, S, light, m, x0) {
     if (y > h + 10) return;
-    const { day, dusk } = light, x0 = w * 0.5;
+    const { day, dusk } = light;
     const sea = c.createLinearGradient(0, y - 26 * S * 0.4, 0, y);
     sea.addColorStop(0, mix(mix('#131b3d', '#5f9fce', day), '#c98a7c', dusk * 0.6)); sea.addColorStop(1, mix('#0b1128', '#3f7fae', day));
     c.fillStyle = sea; c.fillRect(0, y - 9 * S * 0.4, w, 9 * S * 0.4 + 1);
@@ -168,6 +168,13 @@ const Scene = (() => {
     c.stroke();
     const swing = m.armOpen; c.lineWidth = 1.1;
     for (const a of [-67, -44]) { c.beginPath(); c.moveTo(-12, a); c.lineTo(lerp(-2, -11, swing), a - swing * 3); c.stroke(); }
+    if (m.repair) {                          // the crew's truck, with its light turning
+      c.fillStyle = '#e8b93c'; c.fillRect(9, -8.2, 8.5, 2.6); c.fillStyle = '#f4f5fb'; c.fillRect(17.5, -8.8, 3.2, 3.2); c.fillStyle = '#23263c';
+      for (const x of [11, 15.4, 19]) { c.beginPath(); c.arc(x, -5.4, 0.85, 0, 7); c.fill(); }
+      c.strokeStyle = '#e8b93c'; c.lineWidth = 0.5; c.beginPath(); c.moveTo(11, -8.2); c.lineTo(3.4, -10.5); c.stroke();
+      const blink = 0.5 + 0.5 * Math.sin(performance.now() / 130), g = c.createRadialGradient(3, -9, 0, 3, -9, 8);
+      g.addColorStop(0, `rgba(255,214,120,${0.35 + 0.5 * blink})`); g.addColorStop(1, 'rgba(255,190,80,0)'); c.fillStyle = g; c.fillRect(-6, -18, 18, 18);
+    }
     c.restore();
     if (light.dark > 0.4) {
       const pool = c.createRadialGradient(x0, y - 4 * S, 0, x0, y - 4 * S, 62 * S);
@@ -220,6 +227,7 @@ const Scene = (() => {
   // m: { alt km, pitch, stage, throttle, downrange, sun, cloud %, wind, oxygen %, ignition 0..1, sinceSep s, sinceFairing s,
   //      fairingOn, deployed s, moving, engines, armOpen }
   function launch(c, w, h, dt, m) {
+    const cx = w * lerp(w > 640 ? 0.71 : 0.5, 0.5, smooth(0.15, 3, m.alt));      // on the pad it stands aside for the card
     const light = sky(c, w, h, m.alt, m.sun), altM = m.alt * 1000;
     stars(c, w, h, light.dark, m.downrange * 1000);
     limb(c, w, h, m.alt, light.day);
@@ -239,15 +247,15 @@ const Scene = (() => {
       }
       c.globalAlpha = 1;
     }
-    ground(c, w, h, groundY, S, light, m);
+    ground(c, w, h, groundY, S, light, m, cx);
 
     const spread = 1.1 + 5.5 * smooth(8, 70, m.alt);
     if (m.ignition > 0 && m.alt < 0.6) {
-      const g = c.createRadialGradient(w / 2, yBase, 0, w / 2, yBase, 80 * S);
+      const g = c.createRadialGradient(cx, yBase, 0, cx, yBase, 80 * S);
       g.addColorStop(0, `rgba(255,190,100,${0.55 * m.ignition * (1 - light.day * 0.6)})`); g.addColorStop(1, 'rgba(255,150,60,0)');
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     }
-    c.save(); c.translate(w / 2, yBase - (length / 2) * S); c.rotate(((90 - m.pitch) * Math.PI) / 180); c.translate(0, (length / 2) * S);
+    c.save(); c.translate(cx, yBase - (length / 2) * S); c.rotate(((90 - m.pitch) * Math.PI) / 180); c.translate(0, (length / 2) * S);
     if (m.moving && m.throttle > 0.3 && m.alt < 60) c.translate((Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.1);
     c.scale(S, S);
     if (!upper) {
@@ -268,8 +276,8 @@ const Scene = (() => {
       if (m.deployed > 0) { c.save(); c.translate(0, -14 - 7 * (1 - Math.exp(-m.deployed / 5))); c.scale(0.9, 0.9); satellite(c); c.restore(); }
     }
     c.restore();
-    vapourTick(c, dt, m.alt < 0.05 && m.ignition === 0 ? (m.oxygen || 0) / 100 : 0, w / 2, yBase, S, light, m.wind);
-    smokeTick(c, dt, m.alt < 0.35 ? m.ignition * (1 - m.alt / 0.35) : 0, w / 2, groundY - 3 * S, S, light, m.wind || 2);
+    vapourTick(c, dt, m.alt < 0.05 && m.ignition === 0 ? (m.oxygen || 0) / 100 : 0, cx, yBase, S, light, m.wind);
+    smokeTick(c, dt, m.alt < 0.35 ? m.ignition * (1 - m.alt / 0.35) : 0, cx, groundY - 3 * S, S, light, m.wind || 2);
   }
 
   // The booster's own camera. m: { alt km, burning, sun, miss m (signed), landed, onShip, legs, phaseSplash }

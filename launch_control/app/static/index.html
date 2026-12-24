@@ -40,7 +40,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:270px minmax(0,1fr) 
 .console.starting .dot{background:var(--warn)}.console.off .dot{background:var(--bad)}
 .console.busy .dot{box-shadow:0 0 0 4px color-mix(in srgb,var(--good) 26%,transparent)}
 .console b{font-weight:600}
-.console .pid{grid-column:2;color:var(--faint);font-size:12px}
+.console .pid{grid-column:2;color:var(--soft);font-size:12px}
+.console.busy .pid{color:var(--good)}
 .console.off .pid{color:var(--bad)}
 .btn{border:1px solid var(--line);background:var(--raised);border-radius:8px;padding:6px 11px;cursor:pointer;font-weight:550;white-space:nowrap}
 .btn:hover{border-color:#4a5182}.btn:disabled{opacity:.5;cursor:default}
@@ -48,7 +49,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:270px minmax(0,1fr) 
 .btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}.btn.primary:hover{background:#5b53ee}
 .btn.wide{width:100%;padding:10px}
 .console .btn{grid-row:1/3;grid-column:3}
-.console.off .btn{background:var(--brand);border-color:var(--brand);color:#fff}
+.console.off .btn{background:#4f46e5;border-color:#4f46e5;color:#fff}
 code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--raised);padding:1px 5px;border-radius:5px}
 .missions{overflow:auto;min-height:0;flex:1}
 .missions button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
@@ -72,8 +73,22 @@ code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--rais
 .banner{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);width:max-content;max-width:min(430px,86%);background:rgba(18,21,42,.94);border:1px solid var(--bad);border-radius:12px;padding:14px 18px;text-align:center}
 .banner b{display:block;font-size:16px;margin-bottom:2px}
 .inset .banner{padding:8px 10px;font-size:12px;width:90%;bottom:32px}.inset .banner b{font-size:13px}
-.rescue{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);background:var(--brand);color:#fff;border-radius:10px;padding:9px 15px;font-weight:600;text-align:center;max-width:84%;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+.rescue{position:absolute;left:50%;top:92px;transform:translateX(-50%);background:var(--brand);color:#fff;border-radius:10px;padding:9px 15px;font-weight:600;text-align:center;max-width:84%;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 
+.move{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);width:max-content;max-width:min(520px,92%);background:rgba(18,21,42,.95);border:1px solid #4a5182;border-radius:14px;padding:15px 20px;text-align:center;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+.move.low{bottom:24px;left:20px;transform:none;text-align:left;max-width:min(390px,52%)}
+.move.low .btns{justify-content:flex-start}
+.move.alert{border-color:var(--bad)}
+.move b{display:block;font-size:18px;line-height:1.3}
+.move p{color:#cdd3f0;margin-top:3px;text-wrap:balance}
+.move .btns{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.move .btn{padding:9px 17px}
+.move .bar{height:7px;border-radius:4px;background:var(--raised);overflow:hidden;margin-top:11px;min-width:260px}
+.move .bar i{display:block;height:100%;background:var(--brand);transition:width .7s}
+.move.small{padding:10px 16px}.move.small b{font-size:15px}.move.small .btns{margin-top:8px}.move.small .btn{padding:6px 13px}
+details summary{cursor:pointer;color:var(--soft);font-size:12.5px}
+details[open] summary{margin-bottom:6px}
+.check small{display:block;color:var(--soft);font-size:12.5px}
 .chart{height:236px;padding:12px 14px 10px;display:flex;flex-direction:column}
 .chart .top{display:flex;gap:16px;align-items:baseline;font-size:12.5px;color:var(--soft);flex-wrap:wrap}
 .chart .top h2{color:var(--text);margin-right:auto}
@@ -124,7 +139,7 @@ legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
 @media (min-width:1101px){body{height:100vh}}
 @media (max-width:1100px){main{display:flex;flex-direction:column}.col,.stage{flex:none;min-height:0}.stage{height:420px}.steps{display:none}header .links{margin-left:auto}.order-1{order:1}.order-2{order:2}.order-3{order:3}.missions,.log{max-height:300px}}
 @media (max-width:1100px){.chart{height:auto}.chart #chart{flex:none;height:150px}}
-@media (max-width:620px){.clock .what{max-width:52vw}header h1{font-size:14px}.gauges{gap:14px}.gauges div b{font-size:16px}.clock .t{font-size:26px}.inset{width:38%}header .sub{display:none}}
+@media (max-width:620px){.clock .what{max-width:52vw}header h1{font-size:14px}.gauges{gap:14px}.move,.move.low{width:92%;max-width:92%;left:4%;transform:none;bottom:14px;padding:12px}.move:not(.low){bottom:84px}.gauges div b{font-size:16px}.clock .t{font-size:26px}.inset{width:38%}header .sub{display:none}}
 </style>
 </head>
 <body>
@@ -137,11 +152,11 @@ legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
 <div class="problem" id="problem" role="alert" hidden></div>
 <main>
   <div class="col order-3">
-    <section class="card" aria-label="Consoles">
-      <h2>Consoles</h2>
-      <p class="hint" style="margin:3px 0 6px">Each one is a separate program on this computer. Unplug any of them, whenever you like.</p>
+    <section class="card" aria-label="Your crew">
+      <h2>Your crew</h2>
+      <p class="hint" style="margin:3px 0 6px">Unplug anyone at any time. The mission should survive it.</p>
       <div id="consoles"></div>
-      <p class="hint" style="margin-top:8px" id="kill-tip"></p>
+      <details style="margin-top:8px"><summary>What does Unplug really do?</summary><p class="hint" id="kill-tip"></p></details>
     </section>
     <section class="card missions" aria-label="Past missions"><h2 style="margin-bottom:8px">Past missions</h2><div id="missions" class="hint">Loading…</div></section>
   </div>
@@ -153,7 +168,7 @@ legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
       <div class="inset" id="inset" hidden><canvas id="booster" role="img" aria-label="The booster returning"></canvas>
         <div class="cap"><b>Booster</b><span id="b-what"></span></div><div class="low num" id="b-low"></div>
         <div class="banner" id="b-lost" hidden></div></div>
-      <div class="banner" id="lost" role="status" hidden></div>
+      <div class="move" id="move" role="status" hidden></div>
       <div class="rescue" id="rescue" role="status" hidden></div>
     </div>
     <section class="card chart" aria-label="Flight path" style="position:relative">
@@ -166,7 +181,7 @@ legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
   </div>
   <div class="col order-2">
     <section class="card" id="action" aria-live="polite"></section>
-    <section class="card log" aria-label="Mission log"><h2>Mission log</h2><ol id="log"></ol></section>
+    <section class="card log" aria-label="Mission log"><h2>What happened so far</h2><ol id="log"></ol></section>
   </div>
 </main>
 <script src="/static/scene.js"></script>

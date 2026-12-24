@@ -97,7 +97,7 @@ def poll_propulsion(kerosene: dict = None, oxygen: dict = None) -> dict:
     return _signed({"go": True, "note": f"{kerosene['loaded_t'] + oxygen['loaded_t']:.0f} t of propellant on board"})
 
 
-def countdown(igniterFault: bool = False):
+def countdown(igniterFault: bool = False, engineFixed: bool = False):
     """Ten seconds to liftoff. If this console goes quiet and comes back, the count starts over."""
     before = get_task_context().task.output_data or {}
     now = time.time()
@@ -108,13 +108,25 @@ def countdown(igniterFault: bool = False):
         zero_at = now + COUNT_FROM
     left = zero_at - now
     out = _signed({"zero_at": zero_at, "restarts": restarts})
-    if igniterFault and left <= 1.6:
+    if igniterFault and not engineFixed and left <= 1.6:
         return {**out, "result": "ABORT",
-                "reason": "Engine 5 did not come up to pressure. The computer shut all nine engines down before liftoff."}
+                "reason": "Engine 5 did not come up to pressure, so the computer shut all nine engines down before liftoff."}
     if left <= 1.2:
         time.sleep(max(0.0, left))
         return {**out, "result": "LIFTOFF"}
     return TaskInProgress(callback_after_seconds=1, output=out)
+
+
+REPAIR_STEPS = ["The crew is on its way to the pad", "Opening up engine 5", "Fitting a new igniter", "Testing the igniter",
+                "Clearing the pad"]
+
+
+def repair_engine(engine: int = 5):
+    step = min(_step(), len(REPAIR_STEPS))
+    out = _signed({"engine": engine, "percent": round(100 * step / len(REPAIR_STEPS)), "step": REPAIR_STEPS[step - 1],
+                   "fixed": step == len(REPAIR_STEPS)})
+    time.sleep(0.8)
+    return out if out["fixed"] else TaskInProgress(callback_after_seconds=1, output=out)
 
 
 # -- flight computers -------------------------------------------------------------------------------
@@ -192,7 +204,7 @@ CONSOLES = {
     "range": {"launch_poll_range": poll_range},
     "propulsion": {"launch_load_propellant": load_propellant, "launch_drain_propellant": drain_propellant,
                    "launch_open_pad": open_pad, "launch_poll_propulsion": poll_propulsion,
-                   "launch_countdown": countdown},
+                   "launch_countdown": countdown, "launch_repair_engine": repair_engine},
     "computer-a": _FLIGHT,
     "computer-b": _FLIGHT,
     "recovery": {"launch_position_ship": position_ship, "launch_poll_recovery": poll_recovery,

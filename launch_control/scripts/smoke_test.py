@@ -1,11 +1,12 @@
 """Fly real missions against the running app and check what Conductor recorded.
 
-    python scripts/smoke_test.py [--url http://localhost:8020] [flight|scrub|abort|hold|heavy ...]
+    python scripts/smoke_test.py [--url http://localhost:8020] [flight|scrub|repair|abort|hold|heavy ...]
 
 flight  kills a flight computer and the recovery console in mid-flight. The interrupted flight must come
         out identical, to the last digit, to the same flight calculated here in one go.
 scrub   the director says no: the tanks must be drained again
-abort   an engine fault in the last second stops the launch
+repair  an engine fault stops the count: fix it, say continue, and the same mission reaches orbit
+abort   the same fault, but the answer is no: the tanks must be drained
 hold    a boat in the danger zone holds the count once, then the launch goes ahead
 heavy   20 t is too much: guidance must refuse
 """
@@ -34,16 +35,18 @@ def check(ok, text):
         raise SystemExit(1)
 
 
-def fly(name, *, go=True, on_view=None, **options):
+def fly(name, *, answers=None, on_view=None, **options):
+    """Answers every question with go, unless `answers` says otherwise."""
     mid = api("/api/missions", {"name": f"Test {name}", "payloadKg": 8000, **options})["id"]
-    decided, deadline = False, time.time() + 240
+    asked, deadline = [], time.time() + 240
     while time.time() < deadline:
         v = api(f"/api/missions/{mid}")
         if on_view:
             on_view(v)
-        if v["phase"] == "decision" and not decided and v["decision"]["waiting"]:
-            api(f"/api/missions/{mid}/decision", {"go": go})
-            decided = True
+        q = v["question"]
+        if q and q["taskId"] not in asked:
+            asked.append(q["taskId"])
+            api(f"/api/missions/{mid}/decision", {"kind": q["kind"], "go": (answers or {}).get(q["kind"], True)})
         if v["status"] != "RUNNING":
             return v
         time.sleep(0.8)
@@ -91,13 +94,19 @@ def flight():
 
 
 def scrub():
-    v = fly("scrub", go=False)
+    v = fly("scrub", answers={"launch": False})
     check(v["report"]["outcome"] == "SCRUBBED" and v["ascent"] is None, "scrubbed on the director's word")
     check(v["tanks"]["oxygen"] == 0 and v["tanks"]["kerosene"] == 0, "tanks drained")
 
 
+def repair():
+    v = fly("repair", igniterFault=True)
+    check(v["repair"]["fixed"], "the count stopped and the engine was fixed")
+    check(v["report"]["outcome"] == "ORBIT", "the same mission counted down again and reached orbit")
+
+
 def abort():
-    v = fly("abort", igniterFault=True)
+    v = fly("abort", igniterFault=True, answers={"repair": False})
     check(v["report"]["outcome"] == "SCRUBBED" and "Engine 5" in v["report"]["reason"], "engine fault stopped the launch")
     check(v["tanks"]["oxygen"] == 0, "tanks drained")
 
@@ -118,7 +127,7 @@ def main():
     global URL
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=URL)
-    ap.add_argument("cases", nargs="*", default=["flight", "scrub", "abort", "hold", "heavy"])
+    ap.add_argument("cases", nargs="*", default=["flight", "scrub", "repair", "abort", "hold", "heavy"])
     args = ap.parse_args()
     URL = args.url.rstrip("/")
     for case in args.cases:

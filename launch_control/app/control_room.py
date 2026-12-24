@@ -13,12 +13,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 CONSOLES = [
-    {"id": "weather", "name": "Weather", "job": "Watches wind, rain and lightning at the pad"},
-    {"id": "range", "name": "Range safety", "job": "Keeps boats and aircraft out of the way"},
-    {"id": "propulsion", "name": "Propulsion", "job": "Fills the tanks and runs the countdown"},
-    {"id": "computer-a", "name": "Flight computer A", "job": "Plans and flies the rocket"},
-    {"id": "computer-b", "name": "Flight computer B", "job": "Shares the flying with A"},
-    {"id": "recovery", "name": "Recovery", "job": "Brings the booster home"},
+    {"id": "weather", "name": "Weather", "job": "Checks the wind and rain"},
+    {"id": "range", "name": "Range safety", "job": "Keeps boats and planes away"},
+    {"id": "propulsion", "name": "Propulsion", "job": "Fuel, countdown and repairs"},
+    {"id": "computer-a", "name": "Flight computer A", "job": "Flies the rocket"},
+    {"id": "computer-b", "name": "Flight computer B", "job": "Flies the rocket"},
+    {"id": "recovery", "name": "Recovery", "job": "Lands the booster"},
 ]
 NAMES = {c["id"]: c["name"] for c in CONSOLES}
 

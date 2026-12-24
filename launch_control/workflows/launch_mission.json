@@ -1,7 +1,7 @@
 {
   "name": "launch_mission",
-  "description": "One rocket launch from weather check to orbit. Picks the pad from live weather, tries eight trajectories in parallel, fuels up, polls every station, waits for the flight director, counts down and flies.",
-  "version": 1,
+  "description": "One rocket launch from weather check to orbit. Picks the pad from live weather, tries eight trajectories in parallel, fuels up, polls every station, waits for the flight director, counts down and flies. An engine fault in the count can be repaired, and the count starts again.",
+  "version": 2,
   "schemaVersion": 2,
   "ownerEmail": "launch-demo@example.com",
   "timeoutPolicy": "ALERT_ONLY",
@@ -176,8 +176,51 @@
       "inputParameters": {"decision": "${director_decision.output.decision}"},
       "decisionCases": {
         "GO": [{
-          "name": "launch_countdown", "taskReferenceName": "countdown", "type": "SIMPLE",
-          "inputParameters": {"igniterFault": "${workflow.input.igniterFault}"}
+          "name": "count_loop", "taskReferenceName": "count_loop", "type": "DO_WHILE", "inputParameters": {},
+          "evaluatorType": "graaljs",
+          "loopCondition": "if ($.countdown['result'] == 'ABORT' && $.resume_decision && $.resume_decision['decision'] == 'GO') { true; } else { false; }",
+          "loopOver": [
+            {
+              "name": "launch_countdown", "taskReferenceName": "countdown", "type": "SIMPLE",
+              "inputParameters": {
+                "igniterFault": "${workflow.input.igniterFault}", "engineFixed": "${repair_engine.output.fixed}"
+              }
+            },
+            {
+              "name": "if_stopped", "taskReferenceName": "if_stopped", "type": "SWITCH",
+              "evaluatorType": "value-param", "expression": "count",
+              "inputParameters": {"count": "${countdown.output.result}"},
+              "decisionCases": {
+                "ABORT": [
+                  {
+                    "name": "repair_decision", "taskReferenceName": "repair_decision", "type": "WAIT",
+                    "description": "The engine needs a repair. Complete it with {\"decision\": \"GO\"} to repair, or {\"decision\": \"SCRUB\"}.",
+                    "inputParameters": {}
+                  },
+                  {
+                    "name": "if_repair", "taskReferenceName": "if_repair", "type": "SWITCH",
+                    "evaluatorType": "value-param", "expression": "decision",
+                    "inputParameters": {"decision": "${repair_decision.output.decision}"},
+                    "decisionCases": {
+                      "GO": [
+                        {
+                          "name": "launch_repair_engine", "taskReferenceName": "repair_engine", "type": "SIMPLE",
+                          "inputParameters": {"engine": 5}
+                        },
+                        {
+                          "name": "resume_decision", "taskReferenceName": "resume_decision", "type": "WAIT",
+                          "description": "The engine is fixed. Complete it with {\"decision\": \"GO\"} to count down again, or {\"decision\": \"SCRUB\"}.",
+                          "inputParameters": {}
+                        }
+                      ]
+                    },
+                    "defaultCase": []
+                  }
+                ]
+              },
+              "defaultCase": []
+            }
+          ]
         }]
       },
       "defaultCase": []
@@ -211,6 +254,7 @@
         "launched": "${flight.output.launched}", "flight": "${flight.output}",
         "verdict": "${tally.output.result.verdict}", "reasons": "${tally.output.result.reasons}",
         "decision": "${director_decision.output.decision}", "abortReason": "${countdown.output.reason}",
+        "engineFixed": "${repair_engine.output.fixed}",
         "pad": "${pick_pad.output.result.pad.name}", "payloadKg": "${workflow.input.payloadKg}"
       }
     }

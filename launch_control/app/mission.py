@@ -6,20 +6,24 @@ execution in Conductor, so the app can be restarted at any moment and the page p
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
 from app.control_room import NAMES
 from app.orkes import OrkesError, client
+from consoles.stations import CONSOLES
 
 HANDLES = {  # who can pick up each task type
     "launch_try_trajectory": "a flight computer", "launch_poll_guidance": "a flight computer",
     "launch_fly_ascent": "a flight computer", "launch_deploy_payload": "a flight computer",
     "launch_poll_weather": "Weather", "launch_poll_range": "Range safety", "launch_poll_propulsion": "Propulsion",
     "launch_load_propellant": "Propulsion", "launch_drain_propellant": "Propulsion", "launch_open_pad": "Propulsion",
-    "launch_countdown": "Propulsion", "launch_position_ship": "Recovery", "launch_poll_recovery": "Recovery",
+    "launch_countdown": "Propulsion", "launch_repair_engine": "Propulsion", "launch_position_ship": "Recovery", "launch_poll_recovery": "Recovery",
     "launch_fly_booster": "Recovery",
 }
+MISSION_VERSION = 2
+QUESTIONS = {"launch": "director_decision", "repair": "repair_decision", "resume": "resume_decision"}
 STATIONS = [("weather", "Weather"), ("range", "Range safety"), ("propulsion", "Propulsion"),
             ("guidance", "Flight computers"), ("recovery", "Recovery")]
 DONE = ("COMPLETED", "FAILED", "TERMINATED", "TIMED_OUT")
@@ -130,7 +134,7 @@ class _View:
         for t in tallies:
             r = _result(t)
             if r["verdict"] == "GO":
-                self.note(t["endTime"], "Every station is GO.", "good")
+                self.note(t["endTime"], "Everyone is ready.", "good")
             elif r["verdict"] == "HOLD":
                 self.note(t["endTime"], f"Hold. {' '.join(r['reasons'])}", "warn")
             else:
@@ -155,19 +159,43 @@ class _View:
             return None
         d = _out(t).get("decision")
         if t["status"] == "COMPLETED":
-            self.note(t["endTime"], "The flight director said GO." if d == "GO" else "The flight director scrubbed the launch.",
-                      "good" if d == "GO" else "bad")
-        return {"waiting": t["status"] not in DONE, "taskId": t["taskId"], "decision": d, "since": t["startTime"]}
+            self.note(t["endTime"], "You said go." if d == "GO" else "You called it off.", "good" if d == "GO" else "bad")
+        return {"decision": d}
+
+    def question(self) -> dict | None:
+        """What the mission is waiting for the player to decide."""
+        for kind, ref in QUESTIONS.items():
+            t = self.last.get(ref)
+            if t and t["status"] not in DONE:
+                return {"kind": kind, "taskId": t["taskId"], "since": t["startTime"]}
+        return None
+
+    def repair(self) -> dict | None:
+        if "repair_decision" not in self.last:
+            return None
+        for ref, go, stop in (("repair_decision", "You sent the crew to fix the engine.", "You called it off."),
+                              ("resume_decision", "You said carry on. The count starts again.", "You called it off.")):
+            t = self.done(ref)
+            if t:
+                yes = _out(t).get("decision") == "GO"
+                self.note(t["endTime"], go if yes else stop, "good" if yes else "bad")
+        fixed = self.done("repair_engine")
+        if fixed:
+            self.note(fixed["endTime"], "Engine 5 has a new igniter and passed its test.", "good")
+        o = _out(self.last.get("repair_engine"))
+        return {"started": "repair_engine" in self.last, "percent": o.get("percent") or 0, "step": o.get("step"),
+                "fixed": bool(o.get("fixed"))}
 
     def count(self) -> dict | None:
         t = self.last.get("countdown")
         if not t:
             return None
         o = _out(t)
-        if o.get("result") == "ABORT":
-            self.note(t["endTime"], o["reason"], "bad")
-        elif o.get("result") == "LIFTOFF":
-            self.note(t["endTime"], "Liftoff.", "good")
+        for c in (x for x in self.tasks if _ref(x) == "countdown" and x["status"] == "COMPLETED"):
+            if _out(c)["result"] == "ABORT":
+                self.note(c["endTime"], _out(c)["reason"], "bad")
+            else:
+                self.note(c["endTime"], "Liftoff.", "good")
         return {"zeroAt": o.get("zero_at"), "result": o.get("result"), "reason": o.get("reason"),
                 "restarts": o.get("restarts", 0) + (t.get("retryCount") or 0)}
 
@@ -240,7 +268,7 @@ class _View:
             "url": f"{base}/execution/{m['workflowId']}",
             "childUrl": f"{base}/execution/{self.child['workflowId']}" if self.child else None,
             "pad": self.pad(), "trajectories": self.trajectories(), "tanks": self.tanks(), "poll": self.poll(),
-            "decision": self.decision(), "count": self.count(),
+            "decision": self.decision(), "count": self.count(), "repair": self.repair(), "question": self.question(),
             "ascent": self.leg("ascent", ("fly_boost", "fly_orbit")),
             "booster": self.leg("booster", ("fly_booster",)),
             "rescues": self.rescues(), "waitingFor": self.waiting_for() if m["status"] == "RUNNING" else None,
@@ -262,7 +290,7 @@ class _View:
         if "flight" in self.last:
             return "flight"
         if o["count"]:
-            return "countdown"
+            return "repair" if o["count"]["result"] == "ABORT" else "countdown"
         if o["decision"]:
             return "decision"
         if o["poll"]:
@@ -293,15 +321,18 @@ def read(mission_id: str) -> dict:
 
 
 def start(name: str, payload_kg: float, pad: str, problems: dict) -> str:
-    return client().start_workflow("launch_mission", {
-        "missionName": name, "payloadKg": payload_kg, "padId": pad, **problems}, correlation_id=name)
+    domain = os.environ.get("LAUNCH_DOMAIN")     # set it when several people play on one cluster
+    return client().start_workflow(
+        "launch_mission", {"missionName": name, "payloadKg": payload_kg, "padId": pad, **problems},
+        version=MISSION_VERSION, correlation_id=name,
+        task_to_domain={task: domain for tasks in CONSOLES.values() for task in tasks} if domain else None)
 
 
-def decide(mission_id: str, go: bool) -> None:
-    waiting = (read(mission_id).get("decision") or {})
-    if not waiting.get("waiting"):
-        raise ValueError("The mission is not waiting for a decision.")
-    client().complete_task(mission_id, waiting["taskId"], {"decision": "GO" if go else "SCRUB"})
+def decide(mission_id: str, kind: str, go: bool) -> None:
+    question = read(mission_id).get("question") or {}
+    if question.get("kind") != kind:        # an old page or a double click must not answer the next question
+        raise ValueError("That question has already been answered.")
+    client().complete_task(mission_id, question["taskId"], {"decision": "GO" if go else "SCRUB"})
     _live.pop(mission_id, None)
 
 
@@ -317,5 +348,5 @@ def recent(size: int = 12) -> list[dict]:
         out.append({"id": v["id"], "name": v["name"], "status": v["status"], "payloadKg": v["payloadKg"],
                     "pad": (v.get("pad") or {}).get("name"), "outcome": rep.get("outcome"),
                     "booster": (rep.get("booster") or {}).get("status"), "rescues": len(v["rescues"]),
-                    "startedAt": v["startedAt"]})
+                    "startedAt": v["startedAt"], "problems": v["problems"]})
     return out
