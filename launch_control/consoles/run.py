@@ -31,6 +31,15 @@ def _stop_with_parent() -> None:
     os._exit(0)
 
 
+def _one_dropped_connection(record: logging.LogRecord) -> bool:
+    """Leave out the first failed sign-in after an idle connection was closed: the SDK connects again by itself.
+
+    A second failure in a row, or a refused key, is still printed.
+    """
+    text = record.getMessage()
+    return not ("getting token (attempt 1)" in text and "Protocol error" in text)
+
+
 def main() -> None:
     name = sys.argv[1] if len(sys.argv) > 1 else ""
     if name not in CONSOLES:
@@ -39,6 +48,8 @@ def main() -> None:
     load_env()
     config = Configuration()
     logging.disable(logging.INFO)
+    logging.getLogger(Configuration.get_logging_formatted_name("conductor.client.http.api_client")).addFilter(
+        _one_dropped_connection)
     workers = [Worker(task_definition_name=task, execute_function=fn, worker_id=f"{name}-{os.getpid()}",
                       domain=os.environ.get("LAUNCH_DOMAIN") or None,
                       poll_interval=100, poll_timeout=1000, thread_count=8 if task == "launch_try_trajectory" else 2,

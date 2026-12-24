@@ -80,6 +80,10 @@ class Orkes:
         except ValueError:
             return r.text
 
+    def check_now(self, workflow_id: str) -> None:
+        """Ask Conductor to look at a workflow now: it times out silent tasks and schedules what comes next."""
+        self.call("PUT", f"/workflow/decide/{workflow_id}", raw=True)
+
     @property
     def ui_base(self) -> str:
         if os.environ.get("CONDUCTOR_UI_URL"):

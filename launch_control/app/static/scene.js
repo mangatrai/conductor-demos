@@ -227,7 +227,7 @@ const Scene = (() => {
   // m: { alt km, pitch, stage, throttle, downrange, sun, cloud %, wind, oxygen %, ignition 0..1, sinceSep s, sinceFairing s,
   //      fairingOn, deployed s, moving, engines, armOpen }
   function launch(c, w, h, dt, m) {
-    const cx = w * lerp(w > 640 ? 0.71 : 0.5, 0.5, smooth(0.15, 3, m.alt));      // on the pad it stands aside for the card
+    const cx = w / 2;
     const light = sky(c, w, h, m.alt, m.sun), altM = m.alt * 1000;
     stars(c, w, h, light.dark, m.downrange * 1000);
     limb(c, w, h, m.alt, light.day);

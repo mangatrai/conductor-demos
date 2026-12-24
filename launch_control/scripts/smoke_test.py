@@ -1,9 +1,10 @@
 """Fly real missions against the running app and check what Conductor recorded.
 
-    python scripts/smoke_test.py [--url http://localhost:8020] [flight|scrub|repair|abort|hold|heavy ...]
+    python scripts/smoke_test.py [--url http://localhost:8020] [flight|early|scrub|repair|abort|hold|heavy ...]
 
 flight  kills a flight computer and the recovery console in mid-flight. The interrupted flight must come
         out identical, to the last digit, to the same flight calculated here in one go.
+early   kills the flight computer on the first stage, when nothing else is going on: the handover must be quick
 scrub   the director says no: the tanks must be drained again
 repair  an engine fault stops the count: fix it, say continue, and the same mission reaches orbit
 abort   the same fault, but the answer is no: the tanks must be drained
@@ -93,6 +94,26 @@ def flight():
     check(last["booster"] == b, "final booster state is identical to an uninterrupted flight")
 
 
+def early():
+    killed = {}
+
+    def sabotage(v):
+        segments = (v["ascent"] or {}).get("segments") or []
+        if not killed and len(segments) > 1 and segments[-1]["status"] == "IN_PROGRESS" and (segments[-2]["to"] or 0) >= 40:
+            killed["console"] = segments[-1]["console"]
+            pid = api(f"/api/consoles/{killed['console']}/unplug", {})["killed"]
+            print(f"       kill -9 {pid} ({killed['console']}) after T+{segments[-2]['to']:.0f}")
+
+    try:
+        v = fly("early", on_view=sabotage)
+    finally:
+        if killed:
+            api(f"/api/consoles/{killed['console']}/plug", {})
+    took = [r["seconds"] for r in v["rescues"] if r["taker"]]
+    check(took and max(took) < 10, f"the other computer took over quickly: {took} s")
+    check(v["report"]["outcome"] == "ORBIT" and contiguous(v["ascent"]), "reached orbit, no segment flown twice or skipped")
+
+
 def scrub():
     v = fly("scrub", answers={"launch": False})
     check(v["report"]["outcome"] == "SCRUBBED" and v["ascent"] is None, "scrubbed on the director's word")
@@ -127,7 +148,7 @@ def main():
     global URL
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=URL)
-    ap.add_argument("cases", nargs="*", default=["flight", "scrub", "repair", "abort", "hold", "heavy"])
+    ap.add_argument("cases", nargs="*", default=["flight", "early", "scrub", "repair", "abort", "hold", "heavy"])
     args = ap.parse_args()
     URL = args.url.rstrip("/")
     for case in args.cases:

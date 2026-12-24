@@ -223,26 +223,31 @@ class _View:
         return {"rows": rows, "segments": segments, "status": status, "ended": status != "FLYING"}
 
     def rescues(self) -> list[dict]:
-        """Every time a console died holding a task and Conductor gave the task to someone else."""
-        found = []
-        for attempts in self.groups.values():
-            for before, after in zip(attempts, attempts[1:]):
-                if before["status"] != "TIMED_OUT":
-                    continue
-                lost, taker = _console(before), _console(after)
-                gap = ((after.get("startTime") or 0) - before["startTime"]) / 1000
-                who = NAMES.get(lost, "A console")
-                if taker and taker != lost:
-                    text = f"{who} went quiet. Orkes gave its work to {NAMES.get(taker)} {gap:.1f} seconds later."
-                elif taker:
-                    text = f"{who} went quiet. Orkes kept its work until it came back, {gap:.0f} seconds later."
-                else:
-                    text = f"{who} went quiet. Orkes is keeping its work until someone can take it."
-                at = after.get("startTime") or after.get("scheduledTime") or before["endTime"]
-                found.append({"lost": lost, "taker": taker, "seconds": round(gap, 1) if taker else None, "at": at})
-                flown = _out(after).get("from_t")
-                leg = {"fly_boost": "ascent", "fly_orbit": "ascent", "fly_booster": "booster"}.get(_ref(after))
-                self.note(at, text, "rescue", **({"leg": leg, "t": flown} if leg and flown is not None else {}))
+        """Every time a console went quiet holding work and Conductor gave the work to someone else.
+
+        A console that held several tasks at once went quiet once, not several times.
+        """
+        found, quiet = [], {}
+        pairs = [(before, after) for attempts in self.groups.values() for before, after in zip(attempts, attempts[1:])
+                 if before["status"] == "TIMED_OUT"]
+        for before, after in sorted(pairs, key=lambda p: (p[0]["endTime"], p[1].get("startTime") or float("inf"))):
+            lost, taker = _console(before), _console(after)
+            if before["endTime"] - quiet.get(lost, 0) < 3000:
+                continue
+            quiet[lost] = before["endTime"]
+            gap = ((after.get("startTime") or 0) - before["startTime"]) / 1000
+            who = NAMES.get(lost, "A console")
+            if taker and taker != lost:
+                text = f"{who} went quiet. Orkes gave its work to {NAMES.get(taker)} {gap:.1f} seconds later."
+            elif taker:
+                text = f"{who} went quiet. Orkes kept its work until it came back, {gap:.0f} seconds later."
+            else:
+                text = f"{who} went quiet. Orkes is keeping its work until someone can take it."
+            at = after.get("startTime") or after.get("scheduledTime") or before["endTime"]
+            found.append({"lost": lost, "taker": taker, "seconds": round(gap, 1) if taker else None, "at": at})
+            flown = _out(after).get("from_t")
+            leg = {"fly_boost": "ascent", "fly_orbit": "ascent", "fly_booster": "booster"}.get(_ref(after))
+            self.note(at, text, "rescue", **({"leg": leg, "t": flown} if leg and flown is not None else {}))
         return found
 
     def waiting_for(self) -> dict | None:
@@ -300,6 +305,25 @@ class _View:
         return "planning"
 
 
+def _hurry(execution: dict) -> None:
+    """Have a silent console noticed as soon as its response timeout is over.
+
+    Conductor checks a workflow when something happens in it, and otherwise about every 30 seconds. A rocket on
+    its first stage has nothing else going on, so the app asks for the check. Without the app the handover still
+    happens, only later.
+    """
+    now = time.time() * 1000
+    for t in execution.get("tasks", []):
+        limit = t.get("responseTimeoutSeconds") or 0
+        if t["status"] == "IN_PROGRESS" and t["taskDefName"] in HANDLES and limit \
+                and now - (t.get("updateTime") or t["startTime"]) > 1000 * limit + 300:
+            try:
+                client().check_now(execution["workflowId"])
+            except OrkesError:
+                pass        # it moved on by itself in the meantime
+            return
+
+
 def read(mission_id: str) -> dict:
     with _lock:
         if mission_id in _finished:
@@ -311,6 +335,9 @@ def read(mission_id: str) -> dict:
         child_id = next((t.get("subWorkflowId") for t in main.get("tasks", [])
                          if t["taskType"] == "SUB_WORKFLOW" and t.get("subWorkflowId")), None)
         child = client().get_workflow(child_id) if child_id else None
+        for execution in (main, child):
+            if execution and execution["status"] == "RUNNING":
+                _hurry(execution)
         view = _View(main, child).build()
         if view["status"] == "RUNNING":
             _live[mission_id] = (time.time(), view)

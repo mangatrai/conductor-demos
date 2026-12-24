@@ -9,9 +9,9 @@ const TITLES = ['Prelude', 'Nocturne', 'Crescendo', 'Rhapsody', 'Serenade', 'All
 const PADS = [['auto', 'Wherever the weather is best'], ['cape', 'Cape Canaveral, Florida'], ['wallops', 'Wallops Island, Virginia'], ['bocachica', 'Boca Chica, Texas'], ['kourou', 'Kourou, French Guiana'], ['tanegashima', 'Tanegashima, Japan'], ['mahia', 'Mahia Peninsula, New Zealand']];
 
 const TROUBLE = [
-  ['igniterFault', 'An engine fails at the last second', 'The launch stops. Can you save it?', 'an engine that fails at the last second'],
-  ['engineOut', 'An engine dies in the air', 'One minute up, with eight engines left.', 'an engine that dies in the air'],
-  ['boatInRange', 'A boat sails too close', 'Nobody launches until it has gone.', 'a boat in the danger zone'],
+  ['igniterFault', 'An engine fails at the last second', 'The launch stops. Can you save it?'],
+  ['engineOut', 'An engine dies in the air', 'One minute up, with eight engines left.'],
+  ['boatInRange', 'A boat sails too close', 'Nobody launches until it has gone.'],
 ];
 let past = [];
 let mission = null, missionId = null, consoles = [], replay = false, orkes = '', actionKey = '', openedAt = 0, seenRescues = null, busy = false;
@@ -33,7 +33,7 @@ async function tick() {
     if (missionId && !(mission && mission.id === missionId && mission.status !== 'RUNNING')) take(await api('/api/missions/' + missionId));
     fail(null);
   } catch (e) { fail(e); }
-  drawConsoles(); drawAction(); drawMove(); drawLog(); drawSteps(); drawRibbon(); drawChart();
+  drawConsoles(); drawAction(); drawLog(); drawSteps(); drawRibbon(); drawChart();
   setTimeout(tick, 900);
 }
 function take(m) {
@@ -53,13 +53,12 @@ function take(m) {
 }
 function open(id, asReplay) {
   missionId = id; mission = null; replay = asReplay; legs.ascent = newLeg(); legs.booster = newLeg(); seenRescues = null; actionKey = ''; openedAt = performance.now();
-  history.replaceState(null, '', id ? '?mission=' + id : '/'); $('rescue').hidden = true; $('log').innerHTML = ''; logCount = -1;
+  history.replaceState(null, '', id ? '?mission=' + id : '/'); news = null; $('log').innerHTML = ''; logCount = -1;
 }
-let rescueTimer;
+let news = null;       // a handover, told for a few seconds in the line under the clock
 function showRescue(r) {
   const lost = consoles.find((c) => c.id === r.lost)?.name || 'A console', to = consoles.find((c) => c.id === r.taker)?.name;
-  $('rescue').textContent = r.taker === r.lost ? `${lost} is back and carries on from the last recorded state.` : `${lost} went quiet. ${to} took over ${r.seconds.toFixed(1)} seconds later.`;
-  $('rescue').hidden = false; clearTimeout(rescueTimer); rescueTimer = setTimeout(() => { $('rescue').hidden = true; }, 6500);
+  news = { leg: r.lost === 'recovery' ? 'booster' : 'ascent', until: performance.now() + 7000, text: r.taker === r.lost ? `${lost} is back and carries on where it was` : `${to} took over after ${r.seconds.toFixed(1)} seconds` };
 }
 async function loadMissions() {
   try {
@@ -121,14 +120,15 @@ function drawAction() {
   } else if (p === 'fueling') {
     const k = mission.tanks; html = `<h2>Filling the tanks</h2><p class="hint">518 tonnes of propellant, and a ship on its way to catch the booster.</p><div class="rows">${bar('Kerosene', (k.kerosene ?? 0) + '%', k.kerosene ?? 0)}${bar('Liquid oxygen', (k.oxygen ?? 0) + '%', k.oxygen ?? 0)}${bar('Landing ship in position', (k.ship ?? 0) + '%', k.ship ?? 0)}</div>${padBars(mission.pad)}`;
   } else if (p === 'poll') {
-    const q = mission.poll; html = `<h2>${q.holding || q.verdict === 'HOLD' ? 'On hold' : 'Is everyone ready?'}</h2><p class="hint">${q.holding || q.verdict === 'HOLD' ? 'Orkes waits eight seconds, then asks everyone again.' : `Every station is asked at the same time.${q.attempt > 1 ? ` Round ${q.attempt}.` : ''}`}</p>${votes(q)}`;
+    const q = mission.poll; html = `<h2>${q.holding || q.verdict === 'HOLD' ? 'On hold' : 'Is everyone ready?'}</h2><p class="hint">${q.holding || q.verdict === 'HOLD' ? `${esc((q.reasons || []).join(' '))} Orkes waits eight seconds, then asks everyone again.` : `Every station is asked at the same time.${q.attempt > 1 ? ` Round ${q.attempt}.` : ''}`}</p>${votes(q)}`;
   } else if (p === 'decision') {
-    html = `<h2>Everyone is ready</h2><p class="hint">The mission waits for you as long as you like, even if you close this page.</p>${votes(mission.poll)}`;
+    html = `<h2>Everyone is ready. Launch?</h2><p class="hint">It’s your call. The mission waits as long as you like.</p>${asking('launch') ? answer('launch', 'Launch', 'Call it off') : ''}${votes(mission.poll)}`;
   } else if (p === 'countdown') {
     html = `<h2>Counting down</h2><p class="hint">The computer can still stop the launch until the last second.${mission.count?.restarts ? ' The count started over because Propulsion was unplugged.' : ''}</p>${votes(mission.poll)}`;
   } else if (p === 'repair') {
     const q = mission.repair || {}, step = (done, now, text) => `<li class="${done ? 'done' : ''}"><i>${done ? '✓' : now ? '›' : '○'}</i><span>${text}</span><span></span></li>`;
-    html = `<h2>Saving the launch</h2><p class="hint">The rocket is fuelled and unharmed. Only engine 5 needs work.</p><ul class="miles">${step(true, false, 'Launch stopped in time')}${step(q.started, !q.started, 'You decide to fix it')}${step(q.fixed, q.started, 'The crew fixes engine 5')}${step(false, q.fixed, 'You say carry on')}${step(false, false, 'A new count from 10')}</ul>`;
+    const [title, text] = asking('repair') ? ['Launch stopped. Fix the engine?', 'Engine 5 did not come up to pressure. The rocket is fine, and the crew can fix the engine.'] : asking('resume') ? ['Engine 5 is fixed. Carry on?', 'The count starts again from 10.'] : ['Fixing engine 5', q.started && !q.fixed ? `${q.step || 'Calling the crew'}.` : 'One moment…'];
+    html = `<h2>${title}</h2><p class="hint">${text}</p>${asking('repair') ? answer('repair', 'Fix the engine', 'Call it off') : asking('resume') ? answer('resume', 'Continue the launch', 'Call it off') : ''}<ul class="miles">${step(true, false, 'Launch stopped in time')}${step(q.started, !q.started, 'You decide to fix it')}${step(q.fixed, q.started, 'The crew fixes engine 5')}${step(false, q.fixed, 'You say carry on')}${step(false, false, 'A new count from 10')}</ul>`;
   } else if (p === 'flight') {
     const got = shownEvents(), has = (c) => got.find((e) => e.code === c); const lost = got.find((e) => ['DEPLETED', 'IMPACT', 'BAD_ORBIT'].includes(e.code));
     html = `<h2>${replay ? 'Replaying from Orkes’ record' : 'In flight, at about ten times real speed'}</h2><p class="hint">${replay ? 'Every number comes from the finished execution.' : 'Each step gets a tick when it happens.'}</p><ul class="miles">${MILES.filter(([c, , opt]) => !opt || has(c)).map(([c, n]) => {
@@ -141,7 +141,9 @@ function drawAction() {
   } else if (p === 'safing') {
     const k = mission.tanks; html = `<h2>Making the vehicle safe</h2><p class="hint">No launch today. Everything gets undone in reverse order.</p><div class="rows">${bar('Liquid oxygen', (k.oxygen ?? 0) + '%', k.oxygen ?? 0)}${bar('Kerosene', (k.kerosene ?? 0) + '%', k.kerosene ?? 0)}</div>`;
   } else html = result();
-  key = key || p + html;
+  if (html !== undefined && p) html += notice();
+  if (html !== undefined) html += tryThis();
+  key = key || p + html; el.classList.toggle('asks', !!mission?.question && !replay);
   if (html !== undefined && key !== actionKey) {
     el.innerHTML = html;
   }
@@ -168,53 +170,50 @@ function result() {
   const b = r.booster || {}, o = r.orbit || {};
   const land = b.status === 'LANDED' ? `On the ship, ${b.miss_m < 1 ? 'dead centre' : Math.round(b.miss_m) + ' m off centre'}` : b.status === 'SPLASHDOWN' ? `In the sea, ${(b.miss_m / 1000).toFixed(1)} km short` : 'Lost';
   const saved = mission.rescues.filter((x) => x.taker).length;
-  return `<p class="result">${r.outcome === 'ORBIT' ? `${esc(mission.name)} is in orbit` : `${esc(mission.name)} did not make orbit`}</p><p class="hint">${saved ? `You unplugged someone in the middle of a job ${saved === 1 ? 'once' : saved + ' times'}. The mission never lost its place.` : 'Nobody was unplugged this time.'}</p>
+  return `<p class="result">${r.outcome === 'ORBIT' ? `${esc(mission.name)} is in orbit` : `${esc(mission.name)} did not make orbit`}</p><p class="hint">${saved ? `Someone went quiet in the middle of a job ${saved === 1 ? 'once' : saved + ' times'}. The mission never lost its place.` : 'Nobody went quiet this time.'}</p>
     <dl class="facts num">${o.perigee_km ? `<dt>Orbit</dt><dd>${Math.round(o.perigee_km)} × ${Math.round(o.apogee_km)} km</dd><dt>One lap takes</dt><dd>${o.period_min} min</dd><dt>Time to orbit</dt><dd>${Math.floor(o.seconds / 60)} min ${o.seconds % 60} s</dd><dt>Propellant left</dt><dd>${(o.left_kg / 1000).toFixed(1)} t</dd>` : ''}<dt>Booster</dt><dd>${land}</dd></dl>
     ${again}<button class="btn wide" style="margin-top:8px" data-replay>Watch the flight again</button>`;
 }
 
-// The card over the rocket: always the one thing to do next.
-let moveKey = '';
-const btn = (text, attrs, main) => `<button class="btn ${main ? 'primary' : ''}" ${attrs}>${text}</button>`;
-const answer = (kind, yes, no) => btn(yes, `data-answer="${kind}" data-go="1"`, true) + btn(no, `data-answer="${kind}" data-go="0"`);
-function nextChallenge() {
-  const tried = new Set(past.flatMap((m) => Object.keys(m.problems || {}).filter((k) => m.problems[k]))); for (const k in mission.problems) if (mission.problems[k]) tried.add(k);
-  const t = TROUBLE.find(([k]) => !tried.has(k)); return t ? { text: `Next challenge: ${t[3]}.`, label: 'Try it', opts: { [t[0]]: true } } : { text: 'You have seen every kind of trouble. Now mix them.', label: 'Fly with all of it', opts: Object.fromEntries(TROUBLE.map(([k]) => [k, true])) };
+const asking = (kind) => mission?.question?.kind === kind;
+const answer = (kind, yes, no) => `<div class="btns"><button class="btn primary" data-answer="${kind}" data-go="1">${yes}</button><button class="btn" data-answer="${kind}" data-go="0">${no}</button></div>`;
+const isOff = (id) => consoles.find((c) => c.id === id)?.state === 'off';
+
+// Only when the mission stands still because somebody is unplugged.
+function notice() {
+  const say = (text) => `<p class="notice">${text}</p>`; if (!mission || replay || mission.status !== 'RUNNING') return '';
+  if (shownPhase() === 'flight') {
+    if (!legDone('ascent') && isOff('computer-a') && isOff('computer-b')) return say('Nobody is flying the rocket. Orkes remembers exactly where it was. Plug a flight computer back in.');
+    if (mission.booster && !legDone('booster') && isOff('recovery')) return say('Nobody is landing the booster. Orkes remembers exactly where it was. Plug Recovery back in.');
+    return '';
+  }
+  const who = mission.waitingFor?.who, ids = { Weather: ['weather'], 'Range safety': ['range'], Propulsion: ['propulsion'], Recovery: ['recovery'] }[who] || ['computer-a', 'computer-b'];
+  return who && ids.some(isOff) ? say(`Everything waits for ${esc(who)}. Orkes keeps the job until they are plugged back in.`) : '';
 }
-function move() {
-  const p = shownPhase(), q = mission?.question?.kind, off = (id) => consoles.find((c) => c.id === id)?.state === 'off';
-  if (!missionId) return { title: 'Get this rocket to orbit', text: 'You are in charge. Orkes runs the launch, and your job is to try to stop it.', btns: btn('Start the mission', 'data-start', true), low: 1 };
-  if (!mission || replay && p === 'flight') return null;
-  if (p === 'done') {
-    const r = mission.report; if (!r) return { title: 'The mission stopped early', btns: btn('Fly again', 'data-quick="{}"', true), low: 1 };
-    if (r.outcome === 'SCRUBBED' && mission.poll?.verdict === 'SCRUB' && mission.payloadKg > 14000) return { title: 'Too heavy to fly', text: r.reason, btns: btn('Try again with 14 t', `data-quick='{"payloadKg":14000}'`, true), low: 1 };
-    if (r.outcome === 'SCRUBBED') return { title: 'No launch this time', text: r.reason, btns: btn('Try again', `data-quick='${JSON.stringify(mission.problems)}'`, true), low: 1 };
-    const n = nextChallenge(), quiet = !mission.rescues.length && !mission.problems.igniterFault && !mission.problems.engineOut;
-    return { title: `${esc(mission.name)} ${r.outcome === 'ORBIT' ? 'made it to orbit' : 'did not make orbit'}`, text: quiet ? 'That was too easy. Fly again, and unplug a flight computer on the way up.' : n.text, btns: (quiet ? btn('Fly again', 'data-quick="{}"', true) : btn(n.label, `data-quick='${JSON.stringify(n.opts)}'`, true)) + btn('Watch it again', 'data-replay') };
-  }
-  if (q === 'launch') return { title: 'Everyone is ready. Launch?', text: 'It’s your call.', btns: answer('launch', 'Launch', 'Call it off'), low: 1 };
-  if (q === 'repair') return { title: 'Launch stopped, one second before liftoff', text: 'Engine 5 did not come up to pressure. The rocket is fine, and the crew can fix the engine.', btns: answer('repair', 'Fix the engine', 'Call it off'), alert: 1, low: 1 };
-  if (q === 'resume') return { title: 'Engine 5 is fixed. Carry on?', text: 'The count starts again from 10.', btns: answer('resume', 'Continue the launch', 'Call it off'), low: 1 };
-  if (p !== 'flight' && mission.waitingFor) {
-    const ids = { Weather: ['weather'], 'Range safety': ['range'], Propulsion: ['propulsion'], Recovery: ['recovery'] }[mission.waitingFor.who] || ['computer-a', 'computer-b'], down = ids.filter(off);
-    if (down.length) return { title: `Everything waits for ${mission.waitingFor.who}`, text: 'Orkes keeps the job until they are back.', btns: btn('Plug in', `data-power="${down[0]}" data-do="plug"`, true), alert: 1, low: 1 };
-  }
-  if (p === 'repair' && mission.repair?.started) return { title: 'Fixing engine 5', text: mission.repair.step || 'Calling the crew', bar: mission.repair.percent, low: 1 };
-  if (p === 'poll' && (mission.poll.holding || mission.poll.verdict === 'HOLD')) return { title: 'On hold', text: `${esc((mission.poll.reasons || []).join(' '))} Everyone is asked again in a few seconds.`, low: 1 };
-  if (p === 'flight' && legs.ascent.t > 8 && !legDone('ascent')) {
-    const a = off('computer-a'), b = off('computer-b');
-    if (a && b) return { title: 'Nobody is flying the rocket', text: legs.ascent.held ? `Orkes remembers exactly where it was: ${tplus(legs.ascent.rows.at(-1)[0])}.` : 'Both flight computers are unplugged.', btns: btn('Plug one back in', 'data-power="computer-a" data-do="plug"', true), alert: 1, small: 1 };
-    if (legs.ascent.held && !$('rescue').hidden) return null;
-    if (legs.ascent.held) return { title: 'No signal from the rocket', text: `Orkes is handing it to flight computer ${a ? 'B' : 'A'}.`, alert: 1, small: 1 };
-    if (a || b) return { title: `Flight computer ${a ? 'B' : 'A'} is flying alone`, btns: btn('Unplug that one too', `data-power="computer-${a ? 'b' : 'a'}" data-do="unplug"`) + btn(`Plug ${a ? 'A' : 'B'} back in`, `data-power="computer-${a ? 'a' : 'b'}" data-do="plug"`), small: 1 };
-    return { title: 'Try to stop it', btns: btn('Unplug whoever is flying', 'data-power="flying" data-do="unplug"', true) + btn('Unplug both computers', 'data-power="both" data-do="unplug"'), small: 1 };
-  }
-  return null;
+// A small suggestion at the end of the panel. Never needed to carry on.
+function tryThis() {
+  const tip = suggestion(); return tip ? `<div class="try"><b>Try this</b><p>${tip}</p></div>` : '';
 }
-function drawMove() {
-  const m = move(), el = $('move'), key = JSON.stringify(m); if (key === moveKey) return; moveKey = key; el.hidden = !m; if (!m) return;
-  el.className = `move ${m.low && $('gauges').hidden ? 'low' : ''} ${m.alert ? 'alert' : ''} ${m.small ? 'small' : ''}`;
-  el.innerHTML = `<b>${m.title}</b>${m.text ? `<p class="num">${m.text}</p>` : ''}${m.bar !== undefined ? `<div class="bar"><i style="width:${m.bar}%"></i></div>` : ''}${m.btns ? `<div class="btns">${m.btns}</div>` : ''}`;
+function suggestion() {
+  const p = shownPhase(); if (replay && p === 'flight') return '';
+  if (!missionId || p === 'done') {
+    const tried = new Set([...past, ...(mission ? [mission] : [])].flatMap((m) => Object.keys(m.problems || {}).filter((k) => m.problems[k]))), next = TROUBLE.find(([k]) => !tried.has(k));
+    if (!missionId && !past.length) return 'Fly it once as it is. On the way up, unplug a flight computer and see what happens.';
+    if (mission?.report?.outcome === 'SCRUBBED' && mission.poll?.verdict === 'SCRUB' && mission.payloadKg > 14000) return 'Fly again with 14 t or less.';
+    const more = next ? `a new mission with “${next[1]}”` : 'a new mission with every kind of trouble at once';
+    return !missionId ? `Start ${more}.` : mission.ascent ? `Watch the flight again, or set up ${more}.` : `Set up ${more}.`;
+  }
+  if (p === 'fueling') return 'Unplug Propulsion while it fills the tanks, then plug it back in.';
+  if (asking('launch')) return 'Stop the game with Ctrl+C and start it again. This question will still be here.';
+  if (p === 'countdown') return 'Unplug Propulsion before zero. The count starts over when it’s back.';
+  if (p === 'flight' && !legDone('ascent')) {
+    const a = isOff('computer-a'), b = isOff('computer-b');
+    if (a && b) return '';
+    if (a || b) return 'Now unplug the other flight computer too.';
+    if (!mission.booster || !mission.rescues.length) return 'Unplug the flight computer that is flying the rocket. The other one takes over in about five seconds.';
+  }
+  if (p === 'flight' && mission.booster && !legDone('booster') && !isOff('recovery')) return 'Unplug Recovery while it lands the booster, then plug it back in.';
+  return '';
 }
 
 const tplus = (t) => `T+${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -319,15 +318,18 @@ function drawOverlay(row, zero, aborted, p, orbit) {
   else if (p === 'countdown') { clock = zero === null ? 'T-0:10' : zero > 0 ? `T-0:${String(Math.ceil(zero)).padStart(2, '0')}` : 'T-0:00'; what = zero === null ? '' : zero > 3 ? 'The count is running' : 'Engines are lighting'; if (zero !== null && zero < -4) { what = 'The count has stopped'; } }
   else if (p === 'flight') { clock = 'T-0:00'; what = 'Liftoff'; }
   else if (mission?.pad) { clock = mission.pad.name; const wx = mission.pad.temp === null ? '' : `, ${Math.round(mission.pad.temp)} °C, wind ${Math.round(mission.pad.wind)} m/s`; what = p === 'safing' || p === 'done' ? 'No launch today. The rocket stays on the pad.' : p === 'repair' ? 'The rocket is waiting on the pad' : mission.pad.country + wx; }
+  else if (p === 'planning') { clock = 'Planning'; what = 'Finding the best launch site'; }
+  if (!missionId) { clock = 'Ready when you are'; what = 'Set up your mission and start it.'; }
+  else if (asking('launch')) what = 'Waiting for your go';
+  else if (asking('repair')) what = 'Launch stopped. The next move is yours.';
+  else if (asking('resume')) what = 'Engine fixed. The next move is yours.';
+  if (row && !replay && !legDone('ascent') && legs.ascent.held) what = 'No signal from the rocket';
+  if (row && news?.leg === 'ascent' && performance.now() < news.until) what = news.text;
   if ($('clock').textContent !== clock) $('clock').textContent = clock; if ($('what').textContent !== what) $('what').textContent = what;
   $('gauges').hidden = !row;
   if (row) $('gauges').innerHTML = [['Altitude', row[1] < 10 ? row[1].toFixed(1) : Math.round(row[1]), 'km'], ['Speed', Math.round(row[3] * 3.6).toLocaleString('en'), 'km/h'], ['Force', row[4].toFixed(1), 'g'], ['Propellant', Math.round(row[8]), '%']].map(([n, v, u]) => `<div><span>${n}</span><b>${v}</b> <small>${u}</small></div>`).join('');
 }
 const put = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
-function hold(el, row) {
-  const on = legs.booster.held && row && !replay; el.hidden = !on; if (!on) return;
-  put(el, consoles.find((c) => c.id === 'recovery')?.state === 'off' ? '<b>No signal</b>Orkes remembers where it was. Plug Recovery back in.' : '<b>No signal</b>Orkes is handing it over.');
-}
 function drawInset(dt, pad, when) {
   const row = at('booster'), show = row && (legs.ascent.t ?? 0) >= legs.booster.rows[0][0] + 6; $('inset').hidden = !show; if (!show) return;
   const src = mission.booster, landed = legDone('booster'), ship = (mission.trajectories?.best?.ship_km || 0), final = mission.log.find((e) => ['LANDED', 'SPLASHDOWN', 'BOOSTER_LOST'].includes(e.code));
@@ -335,9 +337,8 @@ function drawInset(dt, pad, when) {
   const [c, w, h] = fit($('booster'));
   Scene.booster(c, w, h, dt, { alt: landed ? 0 : row[1], burning: !!row[5] && !landed && !legs.booster.held, sun: Scene.sunElevation(pad.lat, pad.lon, when), miss: (ship - row[2]) * 1000, landed, onShip: src.status === 'LANDED', legs: legsOut });
   const e = shownEvents().filter((x) => x.leg === 'booster').at(-1);
-  $('b-what').textContent = landed && final ? final.text : e ? e.text : 'Coasting to the top of its arc';
+  $('b-what').textContent = news?.leg === 'booster' && performance.now() < news.until ? news.text : !landed && !replay && legs.booster.held ? 'No signal' : landed && final ? final.text : e ? e.text : 'Coasting to the top of its arc';
   $('b-low').textContent = landed ? '' : `${row[1] < 10 ? row[1].toFixed(1) : Math.round(row[1])} km, ${Math.round(row[3] * 3.6).toLocaleString('en')} km/h`;
-  hold($('b-lost'), row);
 }
 
 // -- actions ---------------------------------------------------------------------------------------
@@ -346,25 +347,16 @@ document.addEventListener('click', async (ev) => {
   try {
     if (d.console) { b.disabled = true; await api(`/api/consoles/${d.console}/${d.do}`, {}); consoles = await api('/api/consoles'); drawConsoles(); }
     else if (d.answer) { for (const x of document.querySelectorAll('[data-answer]')) x.disabled = true; await api(`/api/missions/${missionId}/decision`, { kind: d.answer, go: d.go === '1' }); }
-    else if (d.power) { b.disabled = true; const flying = mission?.ascent?.segments.at(-1)?.console || 'computer-a'; for (const id of d.power === 'both' ? ['computer-a', 'computer-b'] : [d.power === 'flying' ? flying : d.power]) await api(`/api/consoles/${id}/${d.do}`, {}); consoles = await api('/api/consoles'); drawConsoles(); drawMove(); }
-    else if (d.start !== undefined) $('new').requestSubmit();
-    else if (d.quick) { b.disabled = true; await launch(JSON.parse(d.quick)); }
-    else if (d.new !== undefined) { open(null, false); drawAction(); drawMove(); drawChart(); drawRibbon(); drawSteps(); loadMissions(); }
+    else if (d.new !== undefined) { open(null, false); drawAction(); drawChart(); drawRibbon(); drawSteps(); loadMissions(); }
     else if (d.replay !== undefined) open(missionId, true);
     else if (d.open) open(d.open, d.live !== 'true');
-  } catch (e) { fail(e); b.disabled = false; actionKey = moveKey = ''; }
+  } catch (e) { fail(e); b.disabled = false; actionKey = ''; }
 });
 document.addEventListener('submit', async (ev) => {
   ev.preventDefault(); if (ev.target.id !== 'new' || busy) return; const f = new FormData(ev.target);
-  try { await launch({ name: f.get('name'), payloadKg: +f.get('payload'), pad: f.get('pad'), ...Object.fromEntries(TROUBLE.map(([k]) => [k, f.has(k)])) }); } catch (e) { fail(e); }
+  busy = true;
+  try { const r = await api('/api/missions', { name: f.get('name'), payloadKg: +f.get('payload'), pad: f.get('pad'), ...Object.fromEntries(TROUBLE.map(([k]) => [k, f.has(k)])) }); open(r.id, false); drawAction(); setTimeout(loadMissions, 3000); } catch (e) { fail(e); } finally { busy = false; }
 });
-async function launch(options) {
-  if (busy) return; busy = true;
-  try {
-    const name = TITLES.filter((n) => n !== mission?.name)[Math.floor(Math.random() * (TITLES.length - 1))];
-    const r = await api('/api/missions', { name, payloadKg: 8000, pad: 'auto', ...options }); open(r.id, false); drawAction(); drawMove(); setTimeout(loadMissions, 3000);
-  } finally { busy = false; }
-}
 document.addEventListener('input', (ev) => {
   if (ev.target.name !== 'payload') return; const kg = +ev.target.value; $('kg').textContent = (kg / 1000).toFixed(1) + ' t';
   $('kg-hint').textContent = kg <= 12000 ? 'Comfortable.' : kg <= 16000 ? 'Heavy. There is little propellant to spare.' : kg <= 18000 ? 'At the edge. It depends on how close the pad is to the equator.' : 'Too heavy to reach orbit. See what the flight computers say.';
