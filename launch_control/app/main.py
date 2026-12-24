@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import requests
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app import mission
 from app.control_room import ControlRoom
@@ -41,7 +42,12 @@ def _unreachable(_: Request, e: requests.RequestException):
 
 @app.get("/", include_in_schema=False)
 def page():
-    return FileResponse(STATIC / "index.html")
+    # The scripts' addresses change with their content, so a browser never runs an old script on a new page.
+    html = (STATIC / "index.html").read_text()
+    for name in ("scene.js", "app.js"):
+        version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:10]
+        html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/{name}", include_in_schema=False)
